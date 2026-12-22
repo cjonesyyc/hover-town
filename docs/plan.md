@@ -1,0 +1,76 @@
+# Build plan
+
+Run a milestone with `/build M1`. Status: `[ ]` to do, `[x]` done and checked, `[!]` blocked (say why).
+Tasks in the same wave touch different folders and can run in parallel.
+
+## M0 – Foundation (main session)
+- [ ] **F1** Project scaffold: pinned dependencies, strict TypeScript, scripts from `CLAUDE.md` (git and `.gitignore` already exist)
+- [ ] **F2** Contracts from architecture.md, plus the fake world
+- [ ] **F3** App shell: fixed-step loop, input, scene URLs, screenshot script
+
+**Check:** `npm run check` passes; `npm run shot -- fake` produces a picture of the fake world.
+
+## M1 – Three parallel tracks
+| Wave | world-data | renderer | gameplay |
+|---|---|---|---|
+| 1 | W1, W2 | R1, R2 | G1 |
+| 2 | W3, W4 | R3 | G2 |
+
+- [ ] **W1** Terrain and water → `height.bin`, `surface.bin`. *Check:* no gaps; downtown is about 1045–1050 m; the Bow is unbroken west to east
+- [ ] **W2** Buildings by the four-step method. *Check:* at least 97% of 3D records placed; The Bow, Brookfield Place and Calgary Tower within 2 m of the City data (237, 243 and 197 m)
+- [ ] **W3** Roads, graph, land use, trees, LRT. *Check:* at least 95% of road length in one connected network
+- [ ] **W4** Manifest, places and validator. *Check:* validator passes; total within the 15 MB budget
+- [ ] **R1** Retro pipeline: low resolution, dithering, fog. *Check:* screenshot
+- [ ] **R2** Tile meshes in a worker, generated textures, ground painting. *Check:* fake world screenshot
+- [ ] **R3** Helicopter model, chase and cockpit cameras, basic HUD. *Check:* screenshots of both cameras
+- [ ] **G1** Flight model and tuning file. *Check:* tests for speed, hover, climb and repeatability
+- [ ] **G2** Collision, landing, damage, fuel, wind. *Check:* tests for safe, hard and crash landings on ground and roofs
+
+## M2 – Fly over Calgary (first fun gate)
+- [ ] **I1** (main) Real world loaded into sim and renderer
+- [ ] **R4** Tile streaming, far skyline, performance. *Check:* budgets met on a scripted flight across downtown
+- [ ] **R5** Landmarks: Calgary Tower, Saddledome, Peace Bridge, The Bow
+- [ ] **V1** (verifier) Fly-through, screenshots of five known viewpoints
+
+**Gate – you play it.** Is ten minutes of flying fun with no missions? Do you recognize the city? Tune until yes. Do not start M3 before that.
+
+## M3 – Living city and first mission
+- [ ] **G3** Traffic on the road graph, near the player only. *Check:* 300 cars within the sim budget
+- [ ] **G4** Mission framework, director and medevac. *Check:* a scripted pilot wins one and loses one
+- [ ] **R6** Cars, people, mission markers, dispatcher text, radar
+- [ ] **V2** Medevac played start to finish in the browser
+
+## M4 – Full loop
+- [ ] **G5** Fire: bucket, water, spread
+- [ ] **G6** Traffic jam and megaphone, including jams caused by other calls
+- [ ] **G7** Money, fuel, repair, reputation, second helicopter, saving
+- [ ] **R7** Fire, smoke and water effects; base and shop screens
+- [ ] **V3** Scripted 15-minute career; save and reload gives the same state
+
+**Gate – you play it.** Do you want "one more call"?
+
+## M5 – Release
+- [ ] **R8** Synthesized sound
+- [ ] **R9** Title, controls, settings and credits with attribution
+- [ ] **G8** Chinook weather event; balance pass
+- [ ] **V4** Performance, load size, Safari and Firefox
+- [ ] **I2** (main) Static build, hosted where you choose
+
+## Decided
+Browser and Three.js · retro 1996 look · arcade flight with weight · downtown first with three missions · present-day summer (your choices, 2026-12-22).
+Custom flight code instead of a physics engine · City data only · world built offline into static files (recommended here; easy to challenge before M1).
+
+## Still open
+| Question | Assumed until you say otherwise | Needed by |
+|---|---|---|
+| Name | "Chinook", working title. Not checked for conflicts | M5 |
+| Phones | Not supported at first | M5 |
+| Hosting, public or private | Local only | M5 |
+
+## Main risks
+| Risk | Response |
+|---|---|
+| Flying is not fun | Gate at M2 before any mission work |
+| Downtown shapes come out wrong | Real 3D roof parts for tall buildings; W2 checks known heights |
+| 50,000 buildings run slowly | One mesh per tile, fog, streaming; measured in R4 |
+| Scope growth | The "do not build yet" list in game-design.md |

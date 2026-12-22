@@ -1,0 +1,24 @@
+# Art and audio
+
+**Target:** how you remember a 1996 PC game, with modern smoothness. Original work throughout; no SimCopter assets.
+
+## Picture
+- Render at 480 × 270 and scale up with hard pixels. Option for 640 × 360. HUD text draws at a whole-number scale so it stays readable.
+- 64 × 64 textures, nearest-neighbour, no mipmaps close up. Reduce to 15-bit colour with ordered dithering in one final pass.
+- Lighting per vertex: one sun plus ambient. No shadows except a blob under the helicopter, which also helps judge landings.
+- Fog starts at 1.8 km and ends at 3.5 km. Buildings over 30 m draw as faint silhouettes beyond it, so the skyline always reads.
+- Affine texture wobble: optional, off by default.
+
+## City
+- Textures are generated in code from a seed. Building sets: glass tower, concrete tower, brick low-rise, retail, house, garage, industrial, institutional.
+- Choose the set from outline type, height and land use. Houses get simple pitched roofs; everything else is flat.
+- Ground: one painted texture per tile from roads, water, parks and land use. 256 px normally, 1024 px for the nearest nine tiles.
+- Trees are crossed sprites, instanced. Cars and people are tiny boxes and sprites.
+- Palette: prairie gold, river teal, sandstone, glass blue, big sky. Winter variant later.
+- Landmarks are small hand-written geometry modules, under 1,500 triangles each.
+
+## Interface
+Chunky bevelled 90s panel along the bottom: radar, speed, height, fuel, damage, money and the current call. An arrow points to the objective. The dispatcher speaks in short text lines. Colour is never the only signal.
+
+## Sound
+Made with WebAudio synthesis first: rotor (pitch follows effort), wind, water, fire, sirens, and a garbled megaphone voice. Radio stations with silly adverts come later, using original or properly licensed audio.

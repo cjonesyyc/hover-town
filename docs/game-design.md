@@ -1,0 +1,60 @@
+# Game design
+
+**Pitch:** You are a freelance helicopter pilot in Calgary. Take calls, fly over a real city, earn money, buy better helicopters. Slightly absurd, never mean.
+
+**Pillars**
+1. *That's my city.* A Calgarian recognizes where they are without a map.
+2. *The helicopter is the toy.* Flying is fun with no mission active.
+3. *Systems collide.* A fire causes a traffic jam, which blocks the ambulance, which makes your call.
+4. *1996 charm.* Chunky, quick, funny.
+
+## Core loop
+Call comes in → fly there → do a skilled thing (land, scoop, shout) → get paid → refuel, repair, upgrade → harder calls.
+
+A session is 10–20 minutes. Crossing the first map takes about 2.5 minutes at top speed.
+
+## Flight: arcade with weight
+- Keyboard: `W/S` pitch, `A/D` turn, `Q/E` strafe, `Space/Shift` climb/descend, `F` use tool, `M` megaphone, `C` camera, `Tab` map. Gamepad supported.
+- Releasing the controls levels the helicopter and brakes it to a hover within about 3 s. Height holds automatically.
+- Weight comes from acceleration lag, banking into turns, and passengers or water making it sluggish.
+- Ground effect: a soft cushion below 8 m. No torque, stall or vortex-ring simulation.
+- Wind pushes gently. Gusts are stronger around towers.
+
+Starting values (tune at the M2 fun gate):
+
+| Value | Start |
+|---|---|
+| Top speed | 60 m/s |
+| Time to top speed | 5 s |
+| Climb / descend | 10 / 8 m/s |
+| Max pitch / roll | 25° / 35° |
+| Safe landing | under 3 m/s down, under 4 m/s sideways, slope under 10° |
+| Hard landing | 3–7 m/s down: damage in proportion. Above 7: crash |
+| Height limit | 600 m above ground |
+
+A crash costs money and returns you to base. It never ends the career.
+
+## First playable: three missions
+Each one tests a different skill.
+
+| Mission | Skill | Flow | Fails if |
+|---|---|---|---|
+| **Medevac** | Precise landing | Land within 25 m of the patient; they board; deliver to a hospital pad | Patient's health timer runs out. Rough flying drains it faster |
+| **Fire** | Hovering, aiming | Dip the bucket in the Bow or Elbow River; drop on the burning building | Building burns down. Fire can spread to a neighbour |
+| **Traffic jam** | Low flying, comedy | Hover under 40 m above the jam and use the megaphone until cars clear | Never fully fails; the reward shrinks |
+
+Calls come from a director that picks place, type and time by difficulty. It uses real roads and buildings, limits active calls (1 at first, up to 3), and never places a call somewhere unreachable. Fires and patients create traffic jams nearby.
+
+## Money
+- Pay = base × difficulty × time bonus. Base: medevac $800, fire $1,200, jam $400.
+- Fuel lasts about 12 minutes; refuel and repair at base. Damage costs $20 per point (100 points in total).
+- Two helicopters in the first version: **Magpie** (starter, 2 seats) and **Chinook Arch** ($15,000; faster, 4 seats, bigger bucket).
+- One reputation bar unlocks harder calls. Progress saves in the browser.
+
+## Making it Calgary
+- **The Chinook:** a warm west wind arrives under an arch of cloud. Strong wind, better visibility, melting snow. The signature weather event.
+- Landmarks to get right: Calgary Tower, The Bow, Brookfield Place, Telus Sky, Peace Bridge, Saddledome, Central Library, Prince's Island, Stampede grounds, Foothills hospital.
+- Later humour: Stampede week, a runaway parade float, bobcats, geese, one endless construction site.
+
+## After the first version (do not build yet)
+River and rooftop rescue with a winch · speeder pursuit with spotlight · VIP charter · Stampede crowd control · geese hazards · night and seasons · on-foot mode · whole city · other cities.
