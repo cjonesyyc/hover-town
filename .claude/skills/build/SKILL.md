@@ -14,6 +14,7 @@ Typing this command is the user's request to use the project agents.
 4. After each wave, make any contract changes the agents asked for, run `npm run check`, and mark tasks `[x]` only if their check passed. Fix failures by continuing the same agent, not starting a new one.
 5. When the milestone's tasks are done, run `verifier` once. Send blocking defects back to the owner, then have the verifier recheck only those. After two failed rounds, stop and tell the user.
 6. Correct any doc that turned out to be wrong.
-7. Report briefly: what works, what does not, how to try it, and what the user must decide. At a gate, stop and ask them to play.
+7. Once the milestone passes, commit it to `main` as one commit. Do not push.
+8. Report briefly: what works, what does not, how to try it, and what the user must decide. At a gate, stop and ask them to play.
 
 A single small task does not need an agent. Do it directly.

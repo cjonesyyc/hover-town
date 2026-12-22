@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "es2023", "module": "esnext", "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable", "webworker.importscripts"],
+    "types": ["node", "vite/client"],
+    "strict": true, "noUncheckedIndexedAccess": true, "noImplicitOverride": true,
+    "noUnusedLocals": true, "noUnusedParameters": true, "noFallthroughCasesInSwitch": true,
+    "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "allowImportingTsExtensions": true,
+    "resolveJsonModule": true, "noEmit": true, "skipLibCheck": true
+  },
+  "include": ["src", "scripts", "pipeline", "tests", "vite.config.ts"]
+}

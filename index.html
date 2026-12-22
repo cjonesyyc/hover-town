@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chinook</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: #101820; color: #f4e9c8; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+      #hud, #error { position: fixed; left: 12px; font: 14px/1.4 ui-monospace, Menlo, monospace; white-space: pre; }
+      #hud { bottom: 12px; padding: 6px 10px; background: #101820cc; }
+      #error { top: 12px; right: 12px; padding: 12px; background: #7a1c1c; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud"></div>
+    <div id="error" role="alert" hidden></div>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>

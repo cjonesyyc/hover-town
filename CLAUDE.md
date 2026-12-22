@@ -20,12 +20,12 @@ TypeScript + Three.js + Vite. Retro 1996 look, arcade flight with weight, downto
 - No assets, names, sounds or code from SimCopter. No City of Calgary logos. No real company or emergency-service brands.
 - The credits screen must show: "Contains information licensed under the Open Government Licence – City of Calgary."
 - Downloaded data goes in `data/raw/` (git-ignored). Never commit it.
-- Commit only when the user asks.
+- The main session commits to `main` once per milestone, after its checks pass (user approved, 2026-12-22). Agents never commit. Never push unless the user asks.
 
-## Commands (created in M0)
+## Commands
 - `npm run dev` – play locally
 - `npm run check` – typecheck and unit tests, run in parallel; target under 60 s
-- `npm run shot -- <scene>` – repeatable screenshot to `artifacts/`
+- `npm run shot -- <scene>` – repeatable screenshot to `artifacts/<scene>.png`; takes several scenes at once
 - `npm run pipeline` – rebuild `public/world/` from cached raw data
 
 A task is done when its acceptance check in `docs/plan.md` was run and passed. Report failures with their output.

@@ -1,0 +1,167 @@
+/** Shared contracts. World units are metres: +X east, +Y up, +Z south. Main session changes only. */
+export type Vec3 = { x: number; y: number; z: number };
+
+// ---------- World data ----------
+
+/**
+ * Flat [x,z,x,z…] integers, decimetres from the tile's NW corner; not closed.
+ * Outlines run clockwise seen from above; holes run counter-clockwise.
+ */
+export type Ring = number[];
+export type BuildingKind = 'tower' | 'office' | 'retail' | 'house' | 'garage' | 'industrial' | 'institution' | 'other';
+export interface Building {
+  id: number;
+  kind: BuildingKind;
+  /** World y, decimetres. */
+  base: number;
+  /** Stacked or side-by-side prisms, each from `base` up to `top` (world y, decimetres). */
+  parts: { ring: Ring; holes?: Ring[]; top: number }[];
+  /** Key in places; drawn by hand. */
+  landmark?: string;
+}
+/** A building plus its tile's NW corner in world metres: world x = ox + ring[i] / 10. */
+export interface PlacedBuilding { b: Building; ox: number; oz: number }
+
+export type RoadClass = 'highway' | 'major' | 'minor' | 'lane' | 'path';
+/** `pts` is flat [x,z,…] decimetres from the tile's NW corner; `width` is metres. */
+export interface RoadLine {
+  pts: number[];
+  cls: RoadClass;
+  width: number;
+  /** Bridges only: deck height per point, world y in decimetres. Without it the road lies on the ground. */
+  deck?: number[];
+}
+export type AreaKind = 'water' | 'park' | 'rail' | 'residential' | 'commercial' | 'industrial';
+/**
+ * Roads, areas and trees are cut at the tile border, so they stay within 0…5000.
+ * Buildings are never cut: each belongs to the tile holding its centroid and may overhang.
+ */
+export interface TileData {
+  ix: number;
+  iz: number;
+  buildings: Building[];
+  roads: RoadLine[];
+  areas: { kind: AreaKind; ring: Ring; holes?: Ring[] }[];
+  /** Flat [x,z,…] decimetres from the tile's NW corner. */
+  trees: number[];
+}
+export interface RoadGraph {
+  /** Flat [x,z,…] world metres. */
+  nodes: number[];
+  /**
+   * `pts` is flat [x,z,…] world metres including both ends; `speed` is m/s; one-way runs a → b.
+   * `deck` is for bridges only: world y in metres per point.
+   */
+  edges: { a: number; b: number; pts: number[]; cls: RoadClass; oneWay: boolean; speed: number; deck?: number[] }[];
+}
+export interface Place {
+  key: string;
+  name: string;
+  kind: 'landmark' | 'hospital' | 'base' | 'community';
+  pos: Vec3;
+  /** Metres. For hospital and base: the landing area. */
+  radius: number;
+}
+
+/** public/world/manifest.json */
+export interface Manifest {
+  version: 1;
+  bounds: Bounds;
+  tiles: { ix: number; iz: number; hash: string }[];
+  /** Hashes of the other world files, by file name. */
+  files: Record<string, string>;
+  attribution: string;
+  /** Source dataset ID to the date its data was last updated (YYYY-MM-DD). */
+  sources: Record<string, string>;
+}
+
+export const Surface = { ground: 0, water: 1, grass: 2, paved: 3, rail: 4 } as const;
+export type SurfaceType = (typeof Surface)[keyof typeof Surface];
+export interface Bounds { minX: number; maxX: number; minZ: number; maxZ: number }
+
+export interface World {
+  bounds: Bounds;
+  graph: RoadGraph;
+  places: readonly Place[];
+  /** Tiles that exist, whether or not they are loaded. */
+  tiles: readonly { ix: number; iz: number }[];
+  loadTile(ix: number, iz: number): Promise<TileData>;
+  /** Every building taller than 30 m, for the distant skyline. Available without loading tiles. */
+  skyline: readonly PlacedBuilding[];
+  /**
+   * Ground or water-surface height, ignoring bridges. Clamps outside the bounds.
+   * The real world blends bilinearly between 10 m grid points; terrain meshes must use the same grid points.
+   */
+  heightAt(x: number, z: number): number;
+  /** What lies at ground level. Under a bridge that is the water, not the road. */
+  surfaceAt(x: number, z: number): SurfaceType;
+  /** Buildings whose outline may be within r metres. Can include extras, never misses one. */
+  buildingsNear(x: number, z: number, r: number): readonly PlacedBuilding[];
+}
+
+// ---------- Simulation ----------
+
+/** Axes −1…1. Positive: pitch = fly forward, turn = clockwise, strafe = right, lift = up. */
+export interface Input {
+  pitch: number;
+  turn: number;
+  strafe: number;
+  lift: number;
+  tool: boolean;
+  megaphone: boolean;
+}
+export interface Heli {
+  pos: Vec3;
+  /** m/s */
+  vel: Vec3;
+  /** Radians, kept in 0…2π. 0 = north (−Z), clockwise. Blend between snapshots along the shortest arc. */
+  heading: number;
+  /** Radians. Positive = nose down. */
+  pitch: number;
+  /** Radians. Positive = right side down. */
+  roll: number;
+  /** Rotor effort, 0…1. */
+  rotor: number;
+  /** 0…1 */
+  fuel: number;
+  /** 0…100 */
+  damage: number;
+  /** Bucket fill, 0…1. */
+  water: number;
+  passengers: number;
+  grounded: boolean;
+  model: string;
+}
+export interface Mission {
+  id: number;
+  type: 'medevac' | 'fire' | 'jam';
+  stage: string;
+  target: Vec3;
+  /** Seconds. */
+  timeLeft: number;
+  reward: number;
+  status: 'active' | 'won' | 'lost';
+  /** 0…1 */
+  progress: number;
+}
+export type GameEvent =
+  | { t: 'dispatch' | 'missionEnd'; mission: number; text: string }
+  | { t: 'crash' | 'hardLanding' | 'splash' | 'scoop' | 'board' | 'unboard'; at: Vec3 };
+/** State after one step. Never changed after it is returned. `events` covers that step only. */
+export interface Snapshot {
+  tick: number;
+  heli: Heli;
+  missions: readonly Mission[];
+  money: number;
+  reputation: number;
+  /** m/s */
+  wind: Vec3;
+  /** x,y,z,heading per car. */
+  cars: Float32Array;
+  /** x,y,z,state per person. */
+  people: Float32Array;
+  fires: readonly { building: number; at: Vec3; heat: number }[];
+  events: readonly GameEvent[];
+}
+export interface Sim { step(input: Input): Snapshot; save(): string }
+export type CreateSim = (world: World, seed: number, save?: string) => Sim;

@@ -4,9 +4,9 @@ Run a milestone with `/build M1`. Status: `[ ]` to do, `[x]` done and checked, `
 Tasks in the same wave touch different folders and can run in parallel.
 
 ## M0 – Foundation (main session)
-- [ ] **F1** Project scaffold: pinned dependencies, strict TypeScript, scripts from `CLAUDE.md` (git and `.gitignore` already exist)
-- [ ] **F2** Contracts from architecture.md, plus the fake world
-- [ ] **F3** App shell: fixed-step loop, input, scene URLs, screenshot script
+- [x] **F1** Project scaffold: pinned dependencies, strict TypeScript, scripts from `CLAUDE.md` (git and `.gitignore` already exist)
+- [x] **F2** Contracts from architecture.md, plus the fake world
+- [x] **F3** App shell: fixed-step loop, input, scene URLs, screenshot script
 
 **Check:** `npm run check` passes; `npm run shot -- fake` produces a picture of the fake world.
 
@@ -18,8 +18,8 @@ Tasks in the same wave touch different folders and can run in parallel.
 
 - [ ] **W1** Terrain and water → `height.bin`, `surface.bin`. *Check:* no gaps; downtown is about 1045–1050 m; the Bow is unbroken west to east
 - [ ] **W2** Buildings by the four-step method. *Check:* at least 97% of 3D records placed; The Bow, Brookfield Place and Calgary Tower within 2 m of the City data (237, 243 and 197 m)
-- [ ] **W3** Roads, graph, land use, trees, LRT. *Check:* at least 95% of road length in one connected network
-- [ ] **W4** Manifest, places and validator. *Check:* validator passes; total within the 15 MB budget
+- [ ] **W3** Roads, graph, land use, trees, LRT. Give roads that cross water or other roads on a bridge a `deck`; the data has no bridge flag, so derive it and list what was guessed. *Check:* at least 95% of road length in one connected network
+- [ ] **W4** Manifest, places, skyline and validator. *Check:* validator passes; total within the 15 MB budget
 - [ ] **R1** Retro pipeline: low resolution, dithering, fog. *Check:* screenshot
 - [ ] **R2** Tile meshes in a worker, generated textures, ground painting. *Check:* fake world screenshot
 - [ ] **R3** Helicopter model, chase and cockpit cameras, basic HUD. *Check:* screenshots of both cameras
@@ -36,11 +36,13 @@ Tasks in the same wave touch different folders and can run in parallel.
 
 ## M3 – Living city and first mission
 - [ ] **G3** Traffic on the road graph, near the player only. *Check:* 300 cars within the sim budget
+- [ ] **F4** (main) Contract: define the `people` state codes
 - [ ] **G4** Mission framework, director and medevac. *Check:* a scripted pilot wins one and loses one
 - [ ] **R6** Cars, people, mission markers, dispatcher text, radar
 - [ ] **V2** Medevac played start to finish in the browser
 
 ## M4 – Full loop
+- [ ] **F5** (main) Contract: shop commands (buy, repair, refuel) on `Sim`, and saveable random state
 - [ ] **G5** Fire: bucket, water, spread
 - [ ] **G6** Traffic jam and megaphone, including jams caused by other calls
 - [ ] **G7** Money, fuel, repair, reputation, second helicopter, saving

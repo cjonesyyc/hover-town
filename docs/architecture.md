@@ -8,7 +8,9 @@ City open data → pipeline/ (Node, offline) → public/world/ (static files)
 The game is static files with no server. All game state lives in the sim; everything else only reads snapshots.
 
 ## Stack
-Three.js, Vite, TypeScript (strict), Vitest, Playwright using installed Chrome. Pipeline: Node + TypeScript, `proj4`, `earcut`, a polygon library chosen in W2. No physics engine: the flight model and prism collisions are small and must be repeatable. Pin exact versions in M0.
+Three.js, Vite, TypeScript (strict), Vitest, Playwright using installed Chrome. Pipeline: Node + TypeScript, `proj4` and `earcut` (ask the main session if W2 needs a polygon library). No physics engine: the flight model and prism collisions are small and must be repeatable. Versions are pinned exactly in `package.json`.
+
+Node 23.9 runs the tools, but Vitest does not officially support it. npm 11.4.1 crashes when *adding* packages here; use `npx -y npm@11.21.3 install --save-exact <package>`. Plain `npm ci` works.
 
 ## Ownership
 | Path | Owner |
@@ -31,75 +33,30 @@ Unit tests sit beside the code they test. Because folders do not overlap, agents
 ## World files
 | File | Content |
 |---|---|
-| `manifest.json` | version, bounds, tile list, hashes, attribution, data dates |
+| `manifest.json` | `Manifest` |
 | `height.bin` | Uint16 little-endian, 901 × 601 at 10 m, row 0 = north, decimetres above elevation 900 m |
 | `surface.bin` | Uint8, same grid: 0 ground, 1 water, 2 grass, 3 paved, 4 rail |
 | `tiles/<ix>_<iz>.json` | `TileData` |
 | `graph.json` | `RoadGraph` |
+| `skyline.json` | `PlacedBuilding[]`: buildings over 30 m |
 | `places.json` | landmarks, hospital pads, base, communities |
 
 A building belongs to the tile holding its centroid. Meshes are built in a web worker from outlines; collision uses the same outlines, so what you see is what you hit.
 
-## Contracts (M0 copies these to `src/contracts/`)
-```ts
-export type Vec3 = { x: number; y: number; z: number };
-
-// Ring: flat [x,z,x,z…] integers, decimetres from the tile's NW corner; not closed; clockwise seen from above
-export type Ring = number[];
-export type BuildingKind = 'tower' | 'office' | 'retail' | 'house' | 'garage' | 'industrial' | 'institution' | 'other';
-export interface Building {
-  id: number; kind: BuildingKind;
-  base: number;                                         // world y, decimetres
-  parts: { ring: Ring; holes?: Ring[]; top: number }[]; // top: world y, decimetres
-  landmark?: string;                                    // key in places.json; drawn by hand
-}
-export interface RoadLine { pts: number[]; cls: 'highway' | 'major' | 'minor' | 'lane' | 'path'; width: number }
-export interface TileData {
-  ix: number; iz: number; buildings: Building[]; roads: RoadLine[];
-  areas: { kind: 'water' | 'park' | 'rail' | 'residential' | 'commercial' | 'industrial'; ring: Ring; holes?: Ring[] }[];
-  trees: number[];                                      // flat [x,z,…] decimetres
-}
-export interface RoadGraph {
-  nodes: number[];                                      // flat [x,z,…] world metres
-  edges: { a: number; b: number; pts: number[]; cls: RoadLine['cls']; oneWay: boolean; speed: number }[];
-}
-export interface World {
-  heightAt(x: number, z: number): number;
-  surfaceAt(x: number, z: number): 0 | 1 | 2 | 3 | 4;
-  buildingsNear(x: number, z: number, r: number): readonly Building[];
-  graph: RoadGraph;
-}
-
-export interface Input {                                // axes −1…1
-  pitch: number; turn: number; strafe: number; lift: number;
-  tool: boolean; megaphone: boolean;
-}
-export interface Heli {
-  pos: Vec3; vel: Vec3; heading: number; pitch: number; roll: number; rotor: number;
-  fuel: number; damage: number; water: number; passengers: number; grounded: boolean; model: string;
-}
-export interface Mission {
-  id: number; type: 'medevac' | 'fire' | 'jam';
-  stage: string; target: Vec3; timeLeft: number; reward: number;
-  status: 'active' | 'won' | 'lost'; progress: number;  // 0…1
-}
-export type GameEvent =
-  | { t: 'dispatch' | 'missionEnd'; mission: number; text: string }
-  | { t: 'crash' | 'hardLanding' | 'splash' | 'scoop' | 'board' | 'unboard'; at: Vec3 };
-export interface Snapshot {
-  tick: number; heli: Heli; missions: readonly Mission[]; money: number; reputation: number;
-  wind: Vec3; cars: Float32Array;                       // x,y,z,heading per car
-  people: Float32Array;                                 // x,y,z,state per person
-  fires: readonly { building: number; at: Vec3; heat: number }[];
-  events: readonly GameEvent[];
-}
-export interface Sim { step(input: Input): Snapshot; save(): string }
-export type CreateSim = (world: World, seed: number, save?: string) => Sim;
-```
-The renderer interpolates between the last two snapshots. The sim uses one seeded random generator, so the same seed and inputs give the same result.
+## Contracts
+The code is the reference: read `src/contracts/types.ts` (world and sim), `view.ts` (renderer) and `coords.ts`. Points that are easy to miss:
+- Building, road and area coordinates are decimetres from their tile's NW corner. `buildingsNear` returns `PlacedBuilding`, which carries that corner.
+- `World.loadTile` is asynchronous. The sim must not call it; it uses `heightAt`, `surfaceAt`, `buildingsNear`, `graph` and `places`.
+- `Snapshot.events` covers one step. Views read `ViewFrame.events`, which holds everything since the last frame.
+- Only browser code imports `view.ts`. `index.ts` leaves it out so the sim cannot see browser types.
+- The renderer interpolates between the last two snapshots. The sim uses `createRng(seed)` only, so the same seed and inputs give the same result.
+- The app imports `createSim` from `src/sim/index.ts` and `createView` from `src/render/index.ts`. Both point at a `placeholder.ts` for now; their owners replace it.
+- Bridges are `deck` heights on road lines and graph edges. `heightAt` and `surfaceAt` ignore them. Landing on a bridge is not supported yet.
+- All tile files load before the sim starts (a few MB compressed), so `buildingsNear` can answer at once. "Streaming" in R4 means building and dropping meshes, not downloading.
+- `skyline` holds every building over 30 m. Headings stay in 0…2π; blend them with `mixHeading`.
 
 ## Fake world
-M0 ships `src/contracts/fakeWorld.ts`: one small hand-made city with a hill, a river, 40 buildings and a road grid. Renderer and gameplay build against it, so neither waits for the pipeline.
+`src/contracts/fakeWorld.ts` is a 1 × 1 km city around the origin: a hill, a river with one bridge, a rail line, 40 buildings and a road grid. Renderer and gameplay build against it, so neither waits for the pipeline. Scenes: `fake`, `fake-river`, `fake-street`, plus `chase` and `cockpit` for the helicopter's own cameras (in `src/app/scenes.ts`).
 
 ## Budgets
 | | Limit |
