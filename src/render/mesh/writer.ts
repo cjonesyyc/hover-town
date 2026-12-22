@@ -4,7 +4,7 @@ export interface MeshData {
   /** Metres from the tile's NW corner; y is world height. */
   position: Float32Array<ArrayBuffer>;
   uv: Float32Array<ArrayBuffer>;
-  /** rgb = lit tint, a = texture layer (plus TALL_FLAG). */
+  /** rgb = lit tint, a = texture layer. */
   tint: Uint8Array<ArrayBuffer>;
   index: Uint32Array<ArrayBuffer>;
   /** minX, minY, minZ, maxX, maxY, maxZ */

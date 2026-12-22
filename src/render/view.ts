@@ -44,10 +44,13 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
   camera.rotation.order = 'YXZ';
   const inside = new THREE.PerspectiveCamera(COCKPIT_FOV, 1, 0.1, 10);
   inside.rotation.order = 'YXZ';
-  if (fixed) {
-    camera.position.set(fixed.pos.x, fixed.pos.y, fixed.pos.z);
-    camera.lookAt(fixed.lookAt.x, fixed.lookAt.y, fixed.lookAt.z);
-  } else {
+  /** Read every frame, so a test can move the fixed camera. */
+  const placeFixed = ({ pos, lookAt }: NonNullable<typeof fixed>) => {
+    camera.position.set(pos.x, pos.y, pos.z);
+    camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
+  };
+  if (fixed) placeFixed(fixed);
+  else {
     // The helicopter starts at the base; until the first frame that is the best guess.
     camera.position.set(home?.x ?? 0, (home?.y ?? 0) + 5, home?.z ?? 0);
   }
@@ -118,7 +121,8 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
         cockpit.group.rotation.copy(camera.rotation);
         cockpit.setTilt(pitch, roll);
         lens(camera, COCKPIT_FOV, 0.4);
-      } else if (!fixed) {
+      } else if (fixed) placeFixed(fixed);
+      else {
         target.x = x; target.y = y; target.z = z; target.heading = heading; target.above = above;
         target.speed = Math.hypot(b.vel.x, b.vel.z);
         target.climb = b.vel.y;

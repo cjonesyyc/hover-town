@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TILE_SIZE, tileOrigin } from '../contracts/index.ts';
 import type { RoadLine, TileData, World } from '../contracts/index.ts';
 import { FOG_END, TREES_END } from './look.ts';
-import { groundMaterial, skylineMaterial, solidMaterial, treeMaterial } from './materials.ts';
+import { groundMaterial, solidMaterial, treeMaterial } from './materials.ts';
 import type { GroundJob } from './mesh/paint.ts';
 import { WorkerPool } from './mesh/pool.ts';
 import { CELL, FULL_INDEX, GRID, terrainIndex } from './mesh/terrain.ts';
@@ -95,19 +95,16 @@ export class Tiles {
   private readonly solid: THREE.ShaderMaterial;
   private readonly pads: THREE.ShaderMaterial;
   private readonly tree: THREE.ShaderMaterial;
-  private readonly distant = skylineMaterial();
   private readonly facades = createFacades();
   private readonly sprites = createTreeSprites();
   private readonly time: THREE.IUniform<number>;
   private readonly index = terrainIndex();
   private readonly fixed: THREE.BufferGeometry[] = [];
-  private readonly skyline: THREE.Mesh[] = [];
   /** Finished work waiting for a frame to be shown in. */
   private readonly finished: (() => void)[] = [];
   /** Meshes drawn once wherever they are, so their buffers reach the graphics card one tile at a time. */
   private readonly fresh: THREE.Object3D[] = [];
   private waiters: { resolve: () => void; reject: (e: unknown) => void }[] = [];
-  private skylineBusy = true;
   private next: { x: number; z: number } | null = null;
   private atX = Infinity;
   private atZ = Infinity;
@@ -133,17 +130,6 @@ export class Tiles {
     for (const side of createSurroundings(world)) this.addFixed(solidGeometry(side), this.solid);
     const pads = createPads(world);
     if (pads) this.addFixed(solidGeometry(pads), this.pads);
-    this.start({ type: 'skyline', skyline: world.skyline }, [], ({ skyline }) => {
-      for (const { position, index, box } of skyline ?? []) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(position, 3));
-        g.setIndex(new THREE.BufferAttribute(index, 1));
-        bound(g, box);
-        this.skyline.push(this.addFixed(g, this.distant));
-      }
-      this.farthest(this.atX, this.atZ);
-      this.skylineBusy = false;
-    });
   }
 
   /** Call once per frame with the camera position, and with the place it is about to jump to if that is known. */
@@ -189,26 +175,17 @@ export class Tiles {
     this.pool.dispose();
     for (const s of this.slots) this.drop(s);
     for (const g of this.fixed) g.dispose();
-    for (const d of [this.solid, this.pads, this.tree, this.distant, this.facades, this.sprites]) d.dispose();
+    for (const d of [this.solid, this.pads, this.tree, this.facades, this.sprites]) d.dispose();
   }
 
-  private addFixed(g: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
+  private addFixed(g: THREE.BufferGeometry, material: THREE.Material): void {
     const mesh = new THREE.Mesh(g, material);
     mesh.frustumCulled = false;
     this.fresh.push(mesh);
     mesh.matrixAutoUpdate = false;
     this.fixed.push(g);
     this.group.add(mesh);
-    return mesh;
   }
-  /** Hides skyline blocks that lie wholly inside the fog's end: their tiles draw them. */
-  private farthest(x: number, z: number): void {
-    for (const m of this.skyline) {
-      const { min, max } = m.geometry.boundingBox!;
-      m.visible = Math.hypot(Math.max(x - min.x, max.x - x), Math.max(z - min.z, max.z - z)) > FOG_END - RESORT * 2;
-    }
-  }
-
   private sort(x: number, z: number): void {
     this.atX = x;
     this.atZ = z;
@@ -228,7 +205,6 @@ export class Tiles {
       if (s.trees) s.trees.visible = s.edge < TREES_END;
       detail(s);
     }
-    this.farthest(x, z);
   }
 
   private wanted(s: Slot, i: number): 'tile' | 'sharp' | null {
@@ -248,7 +224,7 @@ export class Tiles {
       if (work === 'tile') this.build(s);
       else if (work === 'sharp') this.sharpen(s);
     }
-    if (this.waiters.length && this.running === 0 && !this.skylineBusy) {
+    if (this.waiters.length && this.running === 0) {
       for (const w of this.waiters) w.resolve();
       this.waiters = [];
     }

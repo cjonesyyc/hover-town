@@ -1,7 +1,7 @@
 import type { Building, RoadLine } from '../../contracts/index.ts';
 import { light, type Rgb } from '../look.ts';
 import { addBuilding, addParts, STYLES } from './buildings.ts';
-import { layerIndex, TALL_FLAG, type LayerName } from './layers.ts';
+import { layerIndex, type LayerName } from './layers.ts';
 import type { MeshWriter } from './writer.ts';
 
 /**
@@ -35,7 +35,7 @@ const cut = (b: Building, keep: (p: Building['parts'][number]) => boolean): Buil
 
 /** Slim concrete shaft that flares into a red and glass pod, with a toothed red crown and a mast. */
 const calgaryTower = (out: MeshWriter, b: Building, dx: number, dz: number, grid?: Float32Array): void => {
-  const flag = TALL_FLAG, paint = layerIndex.paint + flag;
+  const paint = layerIndex.paint;
   // The street-level buildings around its foot come from the data.
   addParts(out, cut(b, (p) => p.bottom === undefined && p.top - b.base < 300), dx, dz, STYLES.concrete, grid);
   const pod = b.parts.find((p) => p.bottom !== undefined && p.ring.length > 40)!.ring;
@@ -71,13 +71,64 @@ const theBow = (out: MeshWriter, b: Building, dx: number, dz: number, grid?: Flo
   addParts(out, cut(b, tall), dx, dz, STYLES.diagrid, grid);
 };
 
+const GRANITE: Rgb = [196, 152, 124], SILVER: Rgb = [222, 230, 232], GOLD: Rgb = [255, 218, 92];
+/** Twin stone towers with sloping metal crowns: silver on the east tower, gold on the west. */
+const bankersHall = (out: MeshWriter, b: Building, ox: number, dx: number, dz: number, grid?: Float32Array): void => {
+  const SHOULDER = 1740;
+  const bounds = (parts: Building['parts']) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const { ring } of parts) for (let i = 0; i < ring.length; i += 2) {
+      x0 = Math.min(x0, ring[i]!); x1 = Math.max(x1, ring[i]!); z0 = Math.min(z0, ring[i + 1]!); z1 = Math.max(z1, ring[i + 1]!);
+    }
+    return { x0: dx + x0 / 10, x1: dx + x1 / 10, z0: dz + z0 / 10, z1: dz + z1 / 10 };
+  };
+  const worldX = (p: Building['parts'][number]) => ox + p.ring[0]! / 10;
+  // The neighbouring bank building shares this record; it stands west of the towers.
+  const other = (p: Building['parts'][number]) => p.top - b.base > 800 && p.top - b.base < 1000 && worldX(p) < -395;
+  addParts(out, cut(b, other), dx, dz, STYLES.concrete, grid);
+  // The data cuts each crown into steps. Level them at the shoulder and put one smooth crown on top.
+  const rest = cut(b, (p) => !other(p));
+  addParts(out, { ...rest, parts: rest.parts.map((p) => ({ ...p, top: Math.min(p.top, b.base + SHOULDER) })) }, dx, dz, STYLES.granite, grid);
+
+  const base = b.base / 10, seam = layerIndex.seam, paint = layerIndex.paint;
+  for (const [metal, here] of [[SILVER, (x: number) => x > -345], [GOLD, (x: number) => x <= -345]] as const) {
+    const above = (h: number) => b.parts.filter((p) => p.top - b.base > h && here(worldX(p)));
+    if (above(1960).length === 0) continue;
+    const foot = bounds(above(1800)), ridge = bounds(above(1960)), body = bounds(above(1700));
+    const level = (r: typeof foot, y: number): P[] => [[r.x0, y, r.z0], [r.x1, y, r.z0], [r.x1, y, r.z1], [r.x0, y, r.z1]];
+    const rings = [level(foot, base + 173.8), level(foot, base + 181), level(ridge, Math.max(...above(1960).map((p) => p.top)) / 10)];
+    for (let k = 0; k < 2; k++) for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      face(out, metal, seam, [rings[k]![j]!, rings[k]![i]!, rings[k + 1]![i]!, rings[k + 1]![j]!]);
+    }
+    face(out, metal, seam, [...rings[2]!].reverse());
+    // A tall arched window up the middle of the east and west sides, vaulted back into the crown.
+    const z = (foot.z0 + foot.z1) / 2, spring = base + 179;
+    const arch = (x: number, r: number, low: number): P[] => [
+      [x, low, z + r], [x, low, z - r],
+      ...Array.from({ length: 9 }, (_, i): P => [x, spring + Math.sin((i / 8) * Math.PI) * r, z - Math.cos((i / 8) * Math.PI) * r]),
+    ];
+    for (const s of [1, -1]) {
+      const x = s > 0 ? body.x1 : body.x0, back = (s > 0 ? ridge.x1 : ridge.x0) - x;
+      const front = arch(x + s * 0.5, 4.2, base + 138), glass = arch(x + s * 0.65, 2.7, base + 140);
+      face(out, GRANITE, paint, s > 0 ? front : [...front].reverse());
+      face(out, [128, 168, 200], paint, s > 0 ? glass : [...glass].reverse());
+      for (let i = 1; i < front.length; i++) {
+        const p = front[i]!, q = front[(i + 1) % front.length]!;
+        const y = (v: P): P => [v[0], Math.max(v[1], base + 173.8), v[2]];
+        const [a, c] = i === front.length - 1 ? [p, y(q)] : [y(p), q];
+        face(out, GRANITE, paint, [a, c, [c[0] + back, c[1], c[2]], [a[0] + back, a[1], a[2]]], true);
+      }
+    }
+  }
+};
+
 /** Height of the saddle, fitted to the City's roof data: metres from the centre in, world height out. */
 const DOME = { x: 856, z: 816, r: 68.5 };
 export const saddleHeight = (x: number, z: number): number =>
   29.7 + 0.0006 * x + 0.0111 * z + 0.0018 * x * x - 0.00398 * x * z - 0.00058 * z * z;
 /** Round arena under a roof shaped like a saddle: high in the east and west, low in the north and south. */
 const saddledome = (out: MeshWriter, b: Building, dx: number, dz: number, ox: number, oz: number, grid?: Float32Array): void => {
-  const flag = TALL_FLAG;
   // Entrances and ramps around the bowl come from the data; the roof does not.
   addParts(out, cut(b, (p) => p.top < 170), dx, dz, STYLES.bowl, grid);
   const cx = DOME.x - ox + dx, cz = DOME.z - oz + dz;
@@ -87,7 +138,7 @@ const saddledome = (out: MeshWriter, b: Building, dx: number, dz: number, ox: nu
     return [cx + x, saddleHeight(x, z) - drop, cz + z];
   };
   const level = (k: number, r: number, y: number): P => { const [x, , z] = at(k, r); return [x, y, z]; };
-  const paint = layerIndex.paint + flag, plain = layerIndex.plain + flag;
+  const paint = layerIndex.paint, plain = layerIndex.plain;
   const { r } = DOME, foot = b.base / 10 - 0.5;
   const rings = [0, 17, 34, 51, r];
   for (let k = 0; k < SIDES; k++) {
@@ -167,6 +218,8 @@ export const placeBuilding = (
   if (b.landmark === 'calgary-tower' && b.parts.some((p) => p.bottom !== undefined && p.ring.length > 40)) calgaryTower(out, b, dx, dz, grid);
   else if (b.landmark === 'the-bow') theBow(out, b, dx, dz, grid);
   else if (b.landmark === 'saddledome') saddledome(out, b, dx, dz, ox, oz, grid);
+  else if (b.landmark === 'bankers-hall') bankersHall(out, b, ox, dx, dz, grid);
+  else if (b.landmark === 'telus-sky') addParts(out, b, dx, dz, STYLES.pixels, grid);
   // Its building only makes the tube solid; addPeaceBridge draws it.
   else if (b.landmark !== 'peace-bridge') addBuilding(out, b, dx, dz, land, grid);
 };

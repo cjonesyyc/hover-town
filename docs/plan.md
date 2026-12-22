@@ -43,6 +43,10 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 
 - Later: hitting a bridge side at 20 m/s costs about 54 damage, maybe harsh; the camera can swing to the side under bridges; Safari, Firefox, gamepads and slower laptops are untested
 
+- After the first flight: shimmer fixed (`tests/e2e/shimmer.ts` guards it), Rockies removed because the haze would hide them, Bankers Hall and Telus Sky given their own look, distant tower silhouettes removed
+- Later (main): `World.skyline` and `skyline.json` (1 MB before compression) are no longer drawn; remove them with the F4 contract change
+- Gate passed 2026-12-22: "the flying feels great"
+
 **Gate – you play it.** Is ten minutes of flying fun with no missions? Do you recognize the city? Tune until yes. Do not start M3 before that.
 
 ## M3 – Living city and first mission

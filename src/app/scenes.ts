@@ -15,6 +15,8 @@ export const SCENES: Record<string, Scene> = {
   downtown: at('calgary', [-250, 240, 1500], [-350, 78, -250], 55),
   tower: at('calgary', [-130, 117, 330], [74, 113, 50], 70),
   'the-bow': at('calgary', [380, 135, -60], [135, 117, -345], 75),
+  'telus-sky': at('calgary', [-60, 150, -30], [55, 130, -225], 70),
+  'bankers-hall': at('calgary', [-150, 190, 110], [-335, 150, -50], 60),
   'bow-bridge': at('calgary', [420, 31, -930], [110, 10, -900], 60),
   'peace-bridge': at('calgary', [-920, 42, -960], [-1032, 6, -1022], 60),
   saddledome: at('calgary', [900, 70, 1000], [856, 25, 816], 60),

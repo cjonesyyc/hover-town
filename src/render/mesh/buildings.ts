@@ -1,14 +1,16 @@
 import earcut from 'earcut';
 import { ringArea2 } from '../../contracts/index.ts';
 import type { AreaKind, Building } from '../../contracts/index.ts';
-import { hash2, light, TALL, type Rgb } from '../look.ts';
-import { layerIndex, TALL_FLAG, type LayerName } from './layers.ts';
+import { hash2, light, type Rgb } from '../look.ts';
+import { layerIndex, type LayerName } from './layers.ts';
 import { inside, offsetRing, orientedBox } from './rings.ts';
 import { gridHeight } from './terrain.ts';
 import type { MeshWriter } from './writer.ts';
 
 export interface Style {
   wall: LayerName;
+  /** Texture for walls that face mostly east or west, when they differ. */
+  sides?: LayerName;
   tints: readonly Rgb[];
   /** Metres covered by one texture repeat, and how many whole window bays or storeys that holds. */
   wide: number;
@@ -38,6 +40,8 @@ export const STYLES = {
   industrial: { wall: 'metal', tints: [[255, 255, 255], [240, 226, 198], [196, 214, 226]], wide: 16, bays: 2, tall: 8, storeys: 1 },
   institution: { wall: 'sandstone', tints: [[255, 250, 240], [240, 232, 220]], wide: 13, bays: 4, tall: 15, storeys: 4 },
   diagrid: { wall: 'diagrid', tints: [[255, 255, 255]], wide: 20, bays: 1, tall: 24, storeys: 1, flow: true },
+  granite: { wall: 'granite', tints: [[255, 255, 255]], wide: 14, bays: 4, tall: 15.2, storeys: 4 },
+  pixels: { wall: 'pixelGlass', sides: 'pixelDark', tints: [[255, 255, 255]], wide: 16, bays: 4, tall: 15, storeys: 4 },
   bowl: { wall: 'plain', tints: [[250, 244, 228]], wide: 8, bays: 1, tall: 8, storeys: 1 },
 } satisfies Record<string, Style>;
 
@@ -89,13 +93,13 @@ const face = (out: MeshWriter, pts: readonly (readonly [number, number, number])
 const KERB: Rgb = [214, 208, 198];
 /** `footOf` gives the height where each edge's wall starts, or null when nothing of it can be seen. */
 const addWalls = (
-  out: MeshWriter, ring: readonly number[], base: number, lowest: number, top: number, style: Style, tint: Rgb, flag: number, door: number, footOf?: (edge: number) => number | null,
+  out: MeshWriter, ring: readonly number[], base: number, lowest: number, top: number, style: Style, tint: Rgb, door: number, footOf?: (edge: number) => number | null,
 ): void => {
   const shopTop = style.shop ? (top - base < SHOP_HEIGHT * 1.5 ? top : base + SHOP_HEIGHT) : 0;
   const rows = Math.max(1, Math.round((top - base) / (style.tall / style.storeys))) / style.storeys;
   const wall = (ax: number, az: number, bx: number, bz: number, y0: number, y1: number, u: number, v0: number, v1: number, layer: LayerName, lit: number, paint = tint) => {
     const low = lit * (FOOT_SHADE + (1 - FOOT_SHADE) * Math.min(1, (y0 - lowest) / (top - lowest)));
-    const id = layerIndex[layer] + flag;
+    const id = layerIndex[layer];
     out.quad(
       out.vert(bx, y0, bz, 0, v0, paint, low, id), out.vert(ax, y0, az, u, v0, paint, low, id),
       out.vert(ax, y1, az, u, v1, paint, lit, id), out.vert(bx, y1, bz, 0, v1, paint, lit, id),
@@ -112,6 +116,7 @@ const addWalls = (
     if (foot === null) continue;
     const lit = light((bz - az) / l, 0, (ax - bx) / l);
     const bay = style.wide / style.bays;
+    const skin = style.sides && Math.abs(bz - az) > Math.abs(bx - ax) ? style.sides : style.wall;
     // Whole window bays only; stubs show blank wall.
     const u = l < bay * 0.6 ? (l / style.wide) * 0.5 : Math.max(1, Math.round(l / bay)) / style.bays;
     if (style.door) {
@@ -121,7 +126,7 @@ const addWalls = (
     }
     const below = ((foot - base) * rows) / (top - base);
     if (style.flow) {
-      const id = layerIndex[style.wall] + flag, v0 = (foot - base) / style.tall, v1 = (top - base) / style.tall;
+      const id = layerIndex[style.wall], v0 = (foot - base) / style.tall, v1 = (top - base) / style.tall;
       out.quad(
         out.vert(bx, foot, bz, -run / style.wide, v0, tint, lit * FOOT_SHADE, id), out.vert(ax, foot, az, (l - run) / style.wide, v0, tint, lit * FOOT_SHADE, id),
         out.vert(ax, top, az, (l - run) / style.wide, v1, tint, lit, id), out.vert(bx, top, bz, -run / style.wide, v1, tint, lit, id),
@@ -130,20 +135,20 @@ const addWalls = (
     }
     // Small steps between roofs are kerbs and plant rooms, not storeys.
     if (foot > lowest && top - foot < 3.5) { wall(ax, az, bx, bz, foot, top, l / 8, 0, (top - foot) / 8, 'plain', lit, KERB); continue; }
-    if (!shopTop || foot > lowest) { wall(ax, az, bx, bz, foot, top, u, below, rows, style.wall, lit); continue; }
+    if (!shopTop || foot > lowest) { wall(ax, az, bx, bz, foot, top, u, below, rows, skin, lit); continue; }
     wall(ax, az, bx, bz, foot, shopTop, l < 3 ? 0.03 : Math.max(1, Math.round(l / 6.4)) / 2, 0, 1, 'shopfront', lit);
-    if (shopTop < top) wall(ax, az, bx, bz, shopTop, top, u, 0, Math.max(1, Math.round((top - shopTop) / (style.tall / style.storeys))) / style.storeys, style.wall, lit);
+    if (shopTop < top) wall(ax, az, bx, bz, shopTop, top, u, 0, Math.max(1, Math.round((top - shopTop) / (style.tall / style.storeys))) / style.storeys, skin, lit);
   }
 };
 
 /** Roof, or with `down` the underside of a raised part. */
-const addFlat = (out: MeshWriter, ring: readonly number[], holes: readonly number[][], y: number, tint: Rgb, flag: number, down = false): void => {
+const addFlat = (out: MeshWriter, ring: readonly number[], holes: readonly number[][], y: number, tint: Rgb, down = false): void => {
   const flat = ring.concat(...holes);
   const starts: number[] = [];
   let at = ring.length / 2;
   for (const hole of holes) { starts.push(at); at += hole.length / 2; }
   const lit = down ? 0.5 : light(0, 1, 0);
-  const layer = (down ? layerIndex.plain : layerIndex.roof) + flag;
+  const layer = down ? layerIndex.plain : layerIndex.roof;
   const first = out.vert(flat[0]!, y, flat[1]!, flat[0]! / 18, flat[1]! / 18, tint, lit, layer);
   for (let i = 2; i < flat.length; i += 2) out.vert(flat[i]!, y, flat[i + 1]!, flat[i]! / 18, flat[i + 1]! / 18, tint, lit, layer);
   const tris = earcut(flat, starts);
@@ -214,10 +219,8 @@ const covered = (solids: readonly Solid[], self: Solid, x: number, z: number, fo
 };
 
 export const addParts = (out: MeshWriter, b: Building, dx: number, dz: number, style: Style, grid?: Float32Array): void => {
-  const height = b.parts.reduce((h, p) => Math.max(h, p.top - b.base), 0) / 10;
   const tint = pick(style.tints, hash2(b.id, 2));
   const roofTint = pick(style.pitched ? SHINGLES : ROOFS, hash2(b.id, 3));
-  const flag = height > TALL ? TALL_FLAG : 0;
   const base = b.base / 10;
   const metres = (ring: readonly number[]) => ring.map((v, i) => v / 10 + (i % 2 ? dz : dx));
   const solids: Solid[] = [];
@@ -239,8 +242,8 @@ export const addParts = (out: MeshWriter, b: Building, dx: number, dz: number, s
     let foot = from;
     if (grid && !raised) for (let i = 0; i < ring.length; i += 2) foot = Math.min(foot, gridHeight(grid, ring[i]! - dx, ring[i + 1]! - dz) - 0.3);
     const eave = style.pitched && !raised && holes.length === 0 ? addPitchedRoof(out, ring, base, top, tint, roofTint, hash2(b.id, 4) < 0.4) : null;
-    if (eave === null && !(several && roofHidden(solids, s))) addFlat(out, ring, holes, top, style.pitched ? [214, 208, 200] : roofTint, flag);
-    if (raised) addFlat(out, ring, holes, from, tint, flag, true);
+    if (eave === null && !(several && roofHidden(solids, s))) addFlat(out, ring, holes, top, style.pitched ? [214, 208, 200] : roofTint);
+    if (raised) addFlat(out, ring, holes, from, tint, true);
     const door = style.door && !raised ? (Math.floor(hash2(b.id, 5) * (ring.length / 2)) * 2) : -1;
     [s.ring, ...holes].forEach((outline, n) => {
       // Walls shared with a neighbouring part are inside the building: draw only what rises above it.
@@ -255,7 +258,7 @@ export const addParts = (out: MeshWriter, b: Building, dx: number, dz: number, s
         }
         return start >= top - 0.02 ? null : start - 0.02;
       };
-      addWalls(out, n === 0 ? ring : outline, from, foot, eave ?? top, raised ? { ...style, shop: false } : style, tint, flag, door, several && eave === null ? footOf : undefined);
+      addWalls(out, n === 0 ? ring : outline, from, foot, eave ?? top, raised ? { ...style, shop: false } : style, tint, door, several && eave === null ? footOf : undefined);
     });
   });
 };

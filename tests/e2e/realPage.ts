@@ -4,6 +4,7 @@
 import type { Input, Snapshot } from '../../src/contracts/index.ts';
 import type { FixedCamera } from '../../src/contracts/view.ts';
 import { createLoop } from '../../src/app/loop.ts';
+import { pixelScale } from '../../src/render/retro.ts';
 import { createView } from '../../src/render/index.ts';
 import { createSim } from '../../src/sim/index.ts';
 import { arrived, IDLE, steer, type Goal } from './pilot.ts';
@@ -47,6 +48,44 @@ const game = {
   settle: async (n = 120) => {
     for (let i = 0; i < n; i++) { await frame(); draw(last); }
     return view.stats();
+  },
+  /**
+   * Moves the fixed camera `step` metres a frame and returns the share of picture pixels that shimmer:
+   * those that jump away from both the frame before and the frame after, in the same direction.
+   * Only the given part of the picture counts (shares of its size): things rushing past nearby change every frame anyway.
+   * Lays them over the page in magenta, stronger where it happens often.
+   */
+  glide: async (step: [number, number, number], [x0, y0, x1, y1]: [number, number, number, number], frames = 60) => {
+    const canvas = document.getElementById('view') as HTMLCanvasElement;
+    const scale = pixelScale(canvas.height), w = Math.floor(canvas.width / scale), h = Math.floor(canvas.height / scale);
+    const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
+    ctx.imageSmoothingEnabled = false;
+    const seen: Uint8ClampedArray[] = [];
+    let jumps = 0;
+    const heat = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < frames; i++) {
+      for (const p of [fixed!.pos, fixed!.lookAt]) { p.x += step[0]; p.y += step[1]; p.z += step[2]; }
+      await frame();
+      draw(last);
+      ctx.drawImage(canvas, 0, 0, w * scale, h * scale, 0, 0, w, h);
+      seen.push(ctx.getImageData(0, 0, w, h).data);
+      const [a, b, c] = seen.slice(-3);
+      if (!a || !b || !c) continue;
+      const light = (d: Uint8ClampedArray, k: number) => 0.3 * d[k]! + 0.59 * d[k + 1]! + 0.11 * d[k + 2]!;
+      for (let y = Math.round(y0 * h); y < Math.round(y1 * h); y++) for (let x = Math.round(x0 * w); x < Math.round(x1 * w); x++) {
+        const k = (y * w + x) * 4;
+        const m = light(b, k), back = m - light(a, k), on = m - light(c, k);
+        // Dithering alone moves a pixel by up to 8.
+        if (back * on > 0 && Math.min(Math.abs(back), Math.abs(on)) > 16) { jumps++; heat[k] = heat[k + 2] = 255; heat[k + 3] = heat[k + 3]! + 24; }
+      }
+      seen.splice(0, seen.length - 2);
+    }
+    ctx.putImageData(new ImageData(heat, w, h), 0, 0);
+    const over = Object.assign(document.createElement('canvas'), { id: 'heat', width: w, height: h });
+    over.getContext('2d')!.drawImage(ctx.canvas, 0, 0);
+    over.style.cssText = `position:fixed;left:0;top:0;width:${w * scale}px;height:${h * scale}px;image-rendering:pixelated;z-index:9`;
+    document.body.append(over);
+    return jumps / (w * h * (x1 - x0) * (y1 - y0) * (frames - 2));
   },
   /** Flies the goals at full speed without drawing, drawing only the last `tail` steps. */
   fly: async (goals: Goal[], tail = 90, seconds = 180) => {

@@ -53,6 +53,17 @@ const punched = (wall: Rgb, w: number, h: number, sill: Rgb): Paint => (p) => {
   });
 };
 
+/** Windows that shift half a bay every storey, like stacked boxes. `w` of each 16 is glass. */
+const stagger = (frame: Rgb, panes: readonly Rgb[], w: number, h: number): Paint => (p) => {
+  p.fill(frame, 0.1);
+  grid(16, (x, y) => {
+    const left = x + ((y / 16) % 2 ? 8 : 0) + ((16 - w) >> 1);
+    const pane = p.pick(panes);
+    // A window past the right edge carries on at the left, so the pattern repeats without a seam.
+    for (const at of [left, left - SIZE]) p.rect(at, y + 3, w, h, pane, 0.05).rect(at, y + 3 + h, w, 1, [198, 206, 210], 0.04).rect(at + (w >> 1), y + 3, 1, h, frame);
+  });
+};
+
 /** Landing pad: dark disc, bright ring and a big letter. */
 const pad = (mark: Rgb, letter: readonly string[]): Paint => (p) => {
   p.fill([84, 86, 90], 0.12);
@@ -153,6 +164,18 @@ const PAINT: Record<LayerName, Paint> = {
     for (let y = 0; y < SIZE; y++) for (const x of [y, SIZE - 1 - y]) for (let w = -3; w <= 3; w++) p.dot((x + w + SIZE) % SIZE, y, [222, 230, 234], 1);
     p.rect(0, 0, SIZE, 3, [204, 212, 216]);
   },
+  // Brown stone with square blue windows.
+  granite: (p) => {
+    p.fill([206, 166, 136], 0.08);
+    grid(16, (x, y) => {
+      p.rect(x, y, 16, 1, [160, 122, 100], 0.05);
+      p.rect(x + 3, y + 4, 10, 9, p.pick([[74, 98, 126], [82, 108, 138], [66, 88, 114]]), 0.08).rect(x + 7, y + 4, 1, 9, [150, 118, 98]);
+    });
+  },
+  // Sheet-metal roof with upright seams, tinted gold or silver.
+  seam: (p) => { p.fill([236, 236, 236], 0.05); for (let x = 0; x < SIZE; x += 8) p.rect(x, 0, 2, SIZE, [188, 188, 188], 0.04); },
+  pixelGlass: stagger([50, 56, 66], [[126, 164, 196], [142, 178, 206], [112, 150, 184], [156, 190, 214]], 14, 10),
+  pixelDark: stagger([58, 60, 68], [[164, 182, 200], [146, 168, 190], [120, 142, 166]], 7, 8),
   padBase: pad([232, 184, 64], ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.']),
   padHospital: pad([246, 246, 240], ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#']),
 };
@@ -226,7 +249,9 @@ export const createCloudNoise = (): THREE.DataTexture => {
 const finish = (texture: THREE.DataArrayTexture): THREE.DataArrayTexture => {
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestMipmapLinearFilter;
+  // Hard texels up close, smooth when small: picking single texels there makes window grids shimmer.
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.anisotropy = 8;
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
   return texture;

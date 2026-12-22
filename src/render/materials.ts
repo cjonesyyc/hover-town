@@ -1,16 +1,17 @@
 import * as THREE from 'three';
-import { FOG, FOG_END, FOG_START, LIGHT_GLSL, SILHOUETTE, TREES_END, type Rgb } from './look.ts';
-import { TALL_FLAG } from './mesh/layers.ts';
+import { FOG, FOG_END, FOG_START, LIGHT_GLSL, TREES_END, ZENITH, type Rgb } from './look.ts';
 
 const vec = ([r, g, b]: Rgb) => `vec3(${(r / 255).toFixed(4)}, ${(g / 255).toFixed(4)}, ${(b / 255).toFixed(4)})`;
 export const FOG_GLSL = `
   const vec3 FOG = ${vec(FOG)};
-  /** Silhouettes thin out with distance and sink into the haze at their feet, like the ground around them. */
-  vec3 farColor(float dist, float y) {
-    return mix(FOG, ${vec(SILHOUETTE)}, (1.0 - 0.75 * smoothstep(${FOG_END - 900}.0, 9500.0, dist)) * smoothstep(5.0, 90.0, y));
+  /** Clear sky in this direction. Far things fade into it, so nothing stands out against the sky behind. */
+  vec3 haze(vec3 ray) {
+    vec3 sky = mix(FOG, ${vec(ZENITH)}, pow(clamp(ray.y * 1.35, 0.0, 1.0), 0.65));
+    return mix(FOG, sky, smoothstep(-0.002, 0.006, ray.y / max(0.0001, length(ray.xz))));
   }
-  vec3 fogged(vec3 color, float dist, float tall, float y) {
-    return mix(color, tall > 0.5 ? farColor(dist, y) : FOG, smoothstep(${FOG_START}.0, ${FOG_END}.0, dist));
+  vec3 fogged(vec3 color, vec3 toCamera) {
+    float dist = length(toCamera);
+    return mix(color, haze(toCamera / dist), smoothstep(${FOG_START}.0, ${FOG_END}.0, dist));
   }`;
 /** World position to camera, for fog that does not swim when the camera turns. */
 const VERTEX_HEAD = 'out vec3 vToCamera;';
@@ -24,24 +25,15 @@ const shader = (vertexShader: string, fragmentShader: string, uniforms: Record<s
 
 /** Buildings, bridges and other textured solids: attributes position, uv and tint (see MeshData). */
 export const solidMaterial = (facades: THREE.Texture) => shader(
-  `${VERTEX_HEAD} in vec4 tint; out vec2 vUv; out vec3 vTint; flat out float vLayer; flat out float vTall;
+  `${VERTEX_HEAD} in vec4 tint; out vec2 vUv; out vec3 vTint; flat out float vLayer;
   void main() {
     ${PLACE}
-    float code = floor(tint.a * 255.0 + 0.5);
-    vTall = step(${TALL_FLAG}.0, code);
-    vLayer = code - vTall * ${TALL_FLAG}.0;
+    vLayer = floor(tint.a * 255.0 + 0.5);
     vUv = uv; vTint = tint.rgb;
   }`,
-  `${FRAGMENT_HEAD} uniform sampler2DArray uMap; in vec2 vUv; in vec3 vTint; flat in float vLayer; flat in float vTall;
-  void main() { outColor = vec4(fogged(texture(uMap, vec3(vUv, vLayer)).rgb * vTint, length(vToCamera), vTall, vToCamera.y + cameraPosition.y), 1.0); }`,
+  `${FRAGMENT_HEAD} uniform sampler2DArray uMap; in vec2 vUv; in vec3 vTint; flat in float vLayer;
+  void main() { outColor = vec4(fogged(texture(uMap, vec3(vUv, vLayer)).rgb * vTint, vToCamera), 1.0); }`,
   { uMap: { value: facades } },
-);
-
-/** Distant tall buildings. Closer than the fog's end their tile draws them, so nothing is drawn twice. */
-export const skylineMaterial = () => shader(
-  `${VERTEX_HEAD} void main() { ${PLACE} }`,
-  `${FRAGMENT_HEAD} void main() { float d = length(vToCamera); if (d < ${FOG_END}.0) discard; outColor = vec4(farColor(d, vToCamera.y + cameraPosition.y), 1.0); }`,
-  {},
 );
 
 /** One per tile because each has its own painted ground; they share one compiled program. */
@@ -58,7 +50,7 @@ export const groundMaterial = (map: THREE.Texture, time: THREE.IUniform<number>)
     float ripple = sin(cell.x * 1.7 + cell.y * 2.3 + uTime * 1.6) * sin(cell.x * 0.6 - cell.y * 1.9 + uTime * 1.1);
     float glance = 1.0 - clamp(-vToCamera.y / d, 0.0, 1.0);
     vec3 river = mix(color * (1.0 + 0.16 * ripple * (1.0 - smoothstep(300.0, 900.0, d))), FOG, 0.5 * glance * glance * glance);
-    outColor = vec4(fogged(mix(color * vShade, river, water), d, 0.0, 0.0), 1.0);
+    outColor = vec4(fogged(mix(color * vShade, river, water), vToCamera), 1.0);
   }`,
   { uMap: { value: map }, uTime: time },
 );
@@ -85,7 +77,7 @@ export const treeMaterial = (sprites: THREE.Texture) => shader(
     vec2 dx = dFdx(vUv) * 64.0, dy = dFdy(vUv) * 64.0;
     vec4 color = textureLod(uMap, vec3(vUv, vKind), clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, 3.0));
     if (color.a < 0.4) discard;
-    outColor = vec4(fogged(color.rgb, length(vToCamera), 0.0, 0.0), 1.0);
+    outColor = vec4(fogged(color.rgb, vToCamera), 1.0);
   }`,
   { uMap: { value: sprites } }, { side: THREE.DoubleSide },
 );
@@ -94,7 +86,7 @@ export const treeMaterial = (sprites: THREE.Texture) => shader(
 export const propMaterial = () => shader(
   `${VERTEX_HEAD} in vec3 color; uniform vec3 uTint; out vec3 vColor; ${LIGHT_GLSL}
   void main() { ${PLACE} vColor = color * uTint * sunLight(normalize(mat3(modelMatrix) * normal)); }`,
-  `${FRAGMENT_HEAD} in vec3 vColor; void main() { outColor = vec4(fogged(vColor, length(vToCamera), 0.0, 0.0), 1.0); }`,
+  `${FRAGMENT_HEAD} in vec3 vColor; void main() { outColor = vec4(fogged(vColor, vToCamera), 1.0); }`,
   { uTint: { value: new THREE.Vector3(1, 1, 1) } },
 );
 
@@ -132,7 +124,7 @@ export const puffMaterial = () => shader(
     float r = length(vSpot);
     ivec2 p = ivec2(gl_FragCoord.xy) & 3;
     if (r > 1.0 || vPaint.a * (1.25 - r * 0.6) < (float(BAYER[p.y * 4 + p.x]) + 0.5) / 16.0) discard;
-    outColor = vec4(fogged(vPaint.rgb * (0.9 + 0.15 * vSpot.y), length(vToCamera), 0.0, 0.0), 1.0);
+    outColor = vec4(fogged(vPaint.rgb * (0.9 + 0.15 * vSpot.y), vToCamera), 1.0);
   }`,
   {},
 );

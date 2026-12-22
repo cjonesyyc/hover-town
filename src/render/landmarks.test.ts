@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createFakeWorld } from '../contracts/fakeWorld.ts';
+import { tileOrigin } from '../contracts/index.ts';
 import type { Building, DeckSpan, RoadLine, World } from '../contracts/index.ts';
+import { loadWorldFromDisk } from '../world/disk.ts';
 import { addPeaceBridge, placeBuilding, saddleHeight } from './mesh/landmarks.ts';
 import { CELLS, FULL_INDEX, terrainIndex } from './mesh/terrain.ts';
 import { createUrbanMap } from './mesh/urban.ts';
@@ -26,6 +28,21 @@ describe('landmarks', () => {
     const out = new MeshWriter();
     addPeaceBridge(out, bridge(19, 'peace-bridge'), 0, 0);
     expect(out.finish()!.index.length / 3).toBeLessThan(1500);
+  });
+  it('Bankers Hall and Telus Sky are tagged and draw no higher than they are solid', async () => {
+    const world = await loadWorldFromDisk();
+    for (const name of ['bankers-hall', 'telus-sky']) {
+      const found = [...world.tileData.values()].flatMap((t) => t.buildings.filter((b) => b.landmark === name).map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));
+      expect(found).toHaveLength(1);
+      const { b, ox, oz } = found[0]!;
+      const out = new MeshWriter();
+      placeBuilding(out, b, ox, oz, 0, 0, undefined);
+      const { box, index } = out.finish()!;
+      const solid = Math.max(...b.parts.map((p) => p.top)) / 10;
+      expect(box[4]).toBeLessThanOrEqual(solid + 0.1);
+      expect(box[4]).toBeGreaterThan(solid - 1.5);
+      expect(index.length / 3).toBeLessThan(6000);
+    }
   });
   it('the arena roof is a saddle: high east and west, low north and south', () => {
     expect(Math.min(saddleHeight(-60, 30), saddleHeight(60, -30))).toBeGreaterThan(saddleHeight(0, 0) + 8);

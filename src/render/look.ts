@@ -5,13 +5,10 @@ export type Rgb = readonly [number, number, number];
 export const PIXEL_HEIGHT = 270;
 export const FOG_START = 1800;
 export const FOG_END = 3500;
-/** Buildings taller than this stay visible as silhouettes beyond the fog. Metres. */
-export const TALL = 30;
 export const TREES_END = 1500;
 
 export const FOG: Rgb = [190, 211, 222];
 export const ZENITH: Rgb = [58, 116, 190];
-export const SILHOUETTE: Rgb = [118, 146, 172];
 
 /** Mid-afternoon sun in the south-west. Unit vector towards the sun. */
 const SUN_LENGTH = Math.hypot(-1, 1.7, 1.25);

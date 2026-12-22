@@ -1,5 +1,5 @@
 import { tileOrigin } from '../../contracts/index.ts';
-import type { PlacedBuilding, RoadLine, TileData } from '../../contracts/index.ts';
+import type { RoadLine, TileData } from '../../contracts/index.ts';
 import { addDeck, addPiersMesh } from './decks.ts';
 import { addPeaceBridge, placeBuilding } from './landmarks.ts';
 import { inside } from './rings.ts';
@@ -27,17 +27,4 @@ export const buildTile = (tile: TileData, grid: Float32Array, nearby: readonly R
     else addDeck(out, road, grid, others);
   }
   return { terrain: buildTerrain(grid), solid: out.finish(), trees: buildTrees(tile.trees, grid) };
-};
-
-/** Every tall building in world metres, in blocks of this size so distant and hidden ones can be skipped. */
-export const SKYLINE_BLOCK = 1000;
-export const buildSkyline = (skyline: readonly PlacedBuilding[]): MeshData[] => {
-  const blocks = new Map<string, MeshWriter>();
-  for (const { b, ox, oz } of skyline) {
-    const key = `${Math.floor(ox / SKYLINE_BLOCK)}_${Math.floor(oz / SKYLINE_BLOCK)}`;
-    let out = blocks.get(key);
-    if (!out) blocks.set(key, out = new MeshWriter());
-    placeBuilding(out, b, ox, oz, ox, oz, undefined);
-  }
-  return [...blocks.values()].flatMap((w) => w.finish() ?? []);
 };

@@ -302,6 +302,8 @@ const LANDMARKS: [key: string, name: RegExp, minHeight: number][] = [
   ['calgary-tower', /HUSKY TOWER/, 150],
   ['the-bow', /THE BOW - NORTH TOWER/, 150],
   ['saddledome', /SADDLEDOME/, 10],
+  ['bankers-hall', /^BANKERS HALL/, 150],
+  ['telus-sky', /^TELUS SKY/, 150],
 ];
 
 /** The area-weighted centre of a building's parts, which decides its tile. */

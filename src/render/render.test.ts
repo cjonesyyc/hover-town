@@ -4,10 +4,10 @@ import { ringArea2, tileOrigin } from '../contracts/index.ts';
 import type { Building, World } from '../contracts/index.ts';
 import { createBigWorld } from './bench/bigWorld.ts';
 import { createCut } from './cut.ts';
-import { buildSkyline, buildTile } from './mesh/build.ts';
+import { buildTile } from './mesh/build.ts';
 import { addBuilding } from './mesh/buildings.ts';
 import { addDeck } from './mesh/decks.ts';
-import { layerIndex, TALL_FLAG } from './mesh/layers.ts';
+import { layerIndex } from './mesh/layers.ts';
 import { trimLine } from './mesh/paint.ts';
 import { inside, offsetRing, orientedBox } from './mesh/rings.ts';
 import { CELL, CELLS, GRID, gridHeight, terrainIndex } from './mesh/terrain.ts';
@@ -48,10 +48,6 @@ describe('buildings', () => {
       expect(m.box[4]).toBeCloseTo(17);
       expect([...m.tint].some((v, i) => i % 4 === 3 && v === layerIndex.shingle)).toBe(true);
     }
-  });
-  it('flags only buildings over 30 m for the skyline', () => {
-    const flagged = (top: number) => mesh({ parts: [{ ring: square, top }] }).tint[3]! >= TALL_FLAG;
-    expect([flagged(400), flagged(401)]).toEqual([false, true]);
   });
 });
 
@@ -116,7 +112,6 @@ describe('tiles', () => {
     expect(buildings).toBeGreaterThan(48_000);
     // Everything at once, before any culling; the camera sees under half of it.
     expect(triangles).toBeLessThan(3_500_000);
-    expect(buildSkyline(world.skyline).reduce((n, m) => n + m.index.length / 3, 0)).toBeLessThan(100_000);
   }, 20_000);
 });
 
