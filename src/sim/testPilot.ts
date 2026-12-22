@@ -1,0 +1,60 @@
+import { createFakeWorld } from '../contracts/fakeWorld.ts';
+import type { GameEvent, Heli, Input, PlacedBuilding, Snapshot, World } from '../contracts/index.ts';
+import { createSim } from './index.ts';
+
+const idle: Input = { pitch: 0, turn: 0, strafe: 0, lift: 0, tool: false, megaphone: false };
+
+/** Flies the real sim with scripted input. Test helper only. */
+export const pilot = (world: World = createFakeWorld(), seed = 1) => {
+  const sim = createSim(world, seed);
+  let last: Snapshot = sim.step(idle);
+  const events: GameEvent[] = [];
+  const api = {
+    /** Every event so far. */
+    events,
+    world,
+    get heli(): Heli { return last.heli; },
+    get last(): Snapshot { return last; },
+    /** Height of the skids above the ground. */
+    get clearance() { return last.heli.pos.y - 1.5 - world.heightAt(last.heli.pos.x, last.heli.pos.z); },
+    /** Holds the controls for some seconds; `watch` sees every step. */
+    fly: (seconds: number, controls: Partial<Input> = {}, watch?: (h: Heli) => void) => {
+      const input = { ...idle, ...controls };
+      for (let i = 0; i < Math.round(seconds * 60); i++) { last = sim.step(input); events.push(...last.events); watch?.(last.heli); }
+      return last.heli;
+    },
+  };
+  return api;
+};
+export const groundSpeed = (h: Heli) => Math.hypot(h.vel.x, h.vel.z);
+export const speedOf = (h: Heli) => Math.hypot(h.vel.x, h.vel.y, h.vel.z);
+
+/** Endless land with the base at the origin. */
+export const landscape = (heightAt: (x: number, z: number) => number, size = 5000): World => ({
+  ...createFakeWorld(),
+  bounds: { minX: -size, maxX: size, minZ: -size, maxZ: size },
+  places: [{ key: 'base', name: 'Base', kind: 'base', pos: { x: 0, y: heightAt(0, 0), z: 0 }, radius: 15 }],
+  surfaceAt: () => 0,
+  buildingsNear: () => [],
+  heightAt,
+});
+
+/** Rectangle clockwise from its north-west corner, in world metres. */
+export const rect = (x0: number, z0: number, x1: number, z1: number) => [x0, z0, x1, z0, x1, z1, x0, z1];
+export const holeRect = (x0: number, z0: number, x1: number, z1: number) => [x0, z0, x0, z1, x1, z1, x1, z0];
+export interface Block { ring: number[]; holes?: number[][]; top: number; bottom?: number }
+/** Flat land with buildings, each a list of parts in metres. Coordinates are stored against a far corner, as in the real tiles. */
+export const town = (buildings: Block[][], base: World = landscape(() => 0)): World => {
+  const ox = -2000, oz = -1500;
+  const pack = (r: number[]) => r.map((v, i) => Math.round((v - (i % 2 ? oz : ox)) * 10));
+  const placed: PlacedBuilding[] = buildings.map((parts, i) => ({
+    ox, oz, b: { id: i + 1, kind: 'office', base: 0, parts: parts.map((p) => ({ ring: pack(p.ring), top: p.top * 10, ...(p.bottom === undefined ? {} : { bottom: p.bottom * 10 }), ...(p.holes ? { holes: p.holes.map(pack) } : {}) })) },
+  }));
+  const boxes = buildings.map((parts) => {
+    const xs = parts.flatMap((p) => p.ring.filter((_, i) => i % 2 === 0)), zs = parts.flatMap((p) => p.ring.filter((_, i) => i % 2 === 1));
+    return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] as const;
+  });
+  return { ...base, buildingsNear: (x, z, r) => placed.filter((_, i) => { const [a, b, c, d] = boxes[i]!; return x > a - r && x < b + r && z > c - r && z < d + r; }) };
+};
+/** How often an event happened. */
+export const count = (events: readonly GameEvent[], t: GameEvent['t']) => events.filter((e) => e.t === t).length;

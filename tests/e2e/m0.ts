@@ -45,7 +45,7 @@ const hold = async (page: Page, key: string, ms = 800) => {
   await page.keyboard.up(key);
   return moved(before, after);
 };
-/** Pixels in the placeholder helicopter's red. Update the colour test when the real model lands. */
+/** Pixels in the helicopter's body red, which nothing else in the fake world shares. Update the thresholds if its paint changes. */
 const redPixels = async (page: Page, path: string) => {
   const png = (await page.screenshot({ path: `${root}artifacts/${path}` })).toString('base64');
   return page.evaluate(async (data) => {

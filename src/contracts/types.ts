@@ -14,8 +14,11 @@ export interface Building {
   kind: BuildingKind;
   /** World y, decimetres. */
   base: number;
-  /** Stacked or side-by-side prisms, each from `base` up to `top` (world y, decimetres). */
-  parts: { ring: Ring; holes?: Ring[]; top: number }[];
+  /**
+   * Stacked or side-by-side prisms up to `top` (world y, decimetres). They start at `base`, unless `bottom`
+   * lifts them off the ground (skywalks, tower pods), leaving open air underneath.
+   */
+  parts: { ring: Ring; holes?: Ring[]; top: number; bottom?: number }[];
   /** Key in places; drawn by hand. */
   landmark?: string;
 }
@@ -85,6 +88,7 @@ export interface World {
   places: readonly Place[];
   /** Tiles that exist, whether or not they are loaded. */
   tiles: readonly { ix: number; iz: number }[];
+  /** Returns the same cached object every time; callers may ask often and must not change it. */
   loadTile(ix: number, iz: number): Promise<TileData>;
   /** Every building taller than 30 m, for the distant skyline. Available without loading tiles. */
   skyline: readonly PlacedBuilding[];
@@ -111,6 +115,7 @@ export interface Input {
   megaphone: boolean;
 }
 export interface Heli {
+  /** Body centre: 1.5 m above the bottom of the skids. */
   pos: Vec3;
   /** m/s */
   vel: Vec3;
@@ -130,6 +135,8 @@ export interface Heli {
   water: number;
   passengers: number;
   grounded: boolean;
+  /** True from a crash until the helicopter is back at base. */
+  wrecked: boolean;
   model: string;
 }
 export interface Mission {
@@ -146,7 +153,8 @@ export interface Mission {
 }
 export type GameEvent =
   | { t: 'dispatch' | 'missionEnd'; mission: number; text: string }
-  | { t: 'crash' | 'hardLanding' | 'splash' | 'scoop' | 'board' | 'unboard'; at: Vec3 };
+  /** `crash` marks the impact. `respawn` marks the jump back to base after a crash or tow: cut, do not blend. */
+  | { t: 'crash' | 'bump' | 'tow' | 'respawn' | 'hardLanding' | 'splash' | 'scoop' | 'board' | 'unboard'; at: Vec3 };
 /** State after one step. Never changed after it is returned. `events` covers that step only. */
 export interface Snapshot {
   tick: number;

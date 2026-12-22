@@ -16,21 +16,29 @@ Tasks in the same wave touch different folders and can run in parallel.
 | 1 | W1, W2 | R1, R2 | G1 |
 | 2 | W3, W4 | R3 | G2 |
 
-- [ ] **W1** Terrain and water → `height.bin`, `surface.bin`. *Check:* no gaps; downtown is about 1045–1050 m; the Bow is unbroken west to east
-- [ ] **W2** Buildings by the four-step method. *Check:* at least 97% of 3D records placed; The Bow, Brookfield Place and Calgary Tower within 2 m of the City data (237, 243 and 197 m)
-- [ ] **W3** Roads, graph, land use, trees, LRT. Give roads that cross water or other roads on a bridge a `deck`; the data has no bridge flag, so derive it and list what was guessed. *Check:* at least 95% of road length in one connected network
-- [ ] **W4** Manifest, places, skyline and validator. *Check:* validator passes; total within the 15 MB budget
-- [ ] **R1** Retro pipeline: low resolution, dithering, fog. *Check:* screenshot
-- [ ] **R2** Tile meshes in a worker, generated textures, ground painting. *Check:* fake world screenshot
-- [ ] **R3** Helicopter model, chase and cockpit cameras, basic HUD. *Check:* screenshots of both cameras
-- [ ] **G1** Flight model and tuning file. *Check:* tests for speed, hover, climb and repeatability
-- [ ] **G2** Collision, landing, damage, fuel, wind. *Check:* tests for safe, hard and crash landings on ground and roofs
+- [x] **W1** Terrain and water → `height.bin`, `surface.bin`. *Check:* no gaps; downtown is about 1045–1050 m; the Bow is unbroken west to east
+- [x] **W2** Buildings by the four-step method. *Check:* at least 97% of 3D records placed; The Bow, Brookfield Place and Calgary Tower within 2 m of the City data (237, 243 and 197 m)
+- [x] **W3** Roads, graph, land use, trees, LRT. Give roads that cross water or other roads on a bridge a `deck`; the data has no bridge flag, so derive it and list what was guessed. *Check:* at least 95% of road length in one connected network
+- [x] **W4** Manifest, places, skyline and validator. *Check:* validator passes; total within the 15 MB budget
+- [x] **R1** Retro pipeline: low resolution, dithering, fog. *Check:* screenshot
+- [x] **R2** Tile meshes in a worker, generated textures, ground painting. *Check:* fake world screenshot
+- [x] **R3** Helicopter model, chase and cockpit cameras, basic HUD. *Check:* screenshots of both cameras
+- [x] **G1** Flight model and tuning file. *Check:* tests for speed, hover, climb and repeatability
+- [x] **G2** Collision, landing, damage, fuel, wind. *Check:* tests for safe, hard and crash landings on ground and roofs
 
 ## M2 – Fly over Calgary (first fun gate)
-- [ ] **I1** (main) Real world loaded into sim and renderer
+- [ ] **I1** (main) Real world loaded into sim and renderer. `buildingsNear` needs a grid (about 50 m cells). Retest flying under real skywalks
 - [ ] **R4** Tile streaming, far skyline, performance. *Check:* budgets met on a scripted flight across downtown
 - [ ] **R5** Landmarks: Calgary Tower, Saddledome, Peace Bridge, The Bow
 - [ ] **V1** (verifier) Fly-through, screenshots of five known viewpoints
+
+Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts`):
+- [ ] **W5** Open the streets still walled off by skywalk buildings (1427204, 2482123, 2482152, 2482149, 2482071, 2476634). *Check:* `views.ts blocked` shows open air; all Plus 15 spans over streets are clear
+- [ ] **F6** (main) Contract: should bridges stop the helicopter? Today it flies through them
+- [ ] **R10** Bridge piers spaced along the whole road (none appear on real bridges); pad markings at base and hospital; downtown ground less like sand; triangles under 1.5 million (now 1.555)
+- The Peace Bridge has no data at all, so R5 models it by hand. The Saddledome needs its saddle roof.
+- `tests/e2e/world.ts` has a working loader for I1 to start from.
+- Later: roads running into buildings near Foothills; river beyond the map edge; one 48 ms frame seen after a respawn
 
 **Gate – you play it.** Is ten minutes of flying fun with no missions? Do you recognize the city? Tune until yes. Do not start M3 before that.
 

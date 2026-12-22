@@ -50,7 +50,7 @@ The code is the reference: read `src/contracts/types.ts` (world and sim), `view.
 - `Snapshot.events` covers one step. Views read `ViewFrame.events`, which holds everything since the last frame.
 - Only browser code imports `view.ts`. `index.ts` leaves it out so the sim cannot see browser types.
 - The renderer interpolates between the last two snapshots. The sim uses `createRng(seed)` only, so the same seed and inputs give the same result.
-- The app imports `createSim` from `src/sim/index.ts` and `createView` from `src/render/index.ts`. Both point at a `placeholder.ts` for now; their owners replace it.
+- The app imports `createSim` from `src/sim/index.ts` and `createView` from `src/render/index.ts`.
 - Bridges are `deck` heights on road lines and graph edges. `heightAt` and `surfaceAt` ignore them. Landing on a bridge is not supported yet.
 - All tile files load before the sim starts (a few MB compressed), so `buildingsNear` can answer at once. "Streaming" in R4 means building and dropping meshes, not downloading.
 - `skyline` holds every building over 30 m. Headings stay in 0…2π; blend them with `mixHeading`.

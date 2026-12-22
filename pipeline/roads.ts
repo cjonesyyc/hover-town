@@ -1,0 +1,167 @@
+// Road lines for the tiles, the driving graph, and where the ground is paved.
+import { TILE_SIZE, TILES_X, TILES_Z, tileOrigin, WORLD_BOUNDS } from '../src/contracts/coords.ts';
+import type { RoadClass, RoadGraph, TileData } from '../src/contracts/types.ts';
+import { deriveDecks, readBridges, separateGrades, type Terrain } from './decks.ts';
+import type { Polygon } from './lib/geo.ts';
+import { buildNetwork, clipSegment, readLines, snapEnds, SPEED, WIDTH, type Point } from './network.ts';
+import type { BridgeRow, RoadRow } from './sources.ts';
+import { tileIndex } from './tiles.ts';
+
+/** A stretch of road that is all on the ground or all on a deck. `h` is world y per point. */
+export interface Run { cls: RoadClass; name: string; pts: Point[]; h?: number[] }
+export interface Roads { runs: Run[]; graph: RoadGraph; report: string[] }
+
+const round = (v: number) => Math.round(v * 10) / 10 || 0;
+
+export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly BridgeRow[], terrain: Terrain): Roads => {
+  const { lines, unknown, outside } = readLines(rows);
+  const snapped = snapEnds(lines);
+  const bridges = readBridges(bridgeRows);
+  const grades = separateGrades(lines, bridges);
+  const net = buildNetwork(lines, grades.separated);
+  const { h, deck, why, stats } = deriveDecks(net, bridges, terrain);
+  const { x, z, pieces } = net;
+  const point = (i: number): Point => [x[i]!, z[i]!];
+  const distance = (a: number, b: number) => Math.hypot(x[b]! - x[a]!, z[b]! - z[a]!);
+
+  // Runs for tiles and ground painting.
+  const runs: Run[] = [];
+  for (const { cls, name, ids, original } of pieces) {
+    const onDeck = (at: number) => deck[ids[at - 1]!] === 1 || deck[ids[at]!] === 1;
+    for (let start = 1; start < ids.length;) {
+      let end = start;
+      while (end + 1 < ids.length && onDeck(end + 1) === onDeck(start)) end++;
+      const range = Array.from({ length: end - start + 2 }, (_, k) => start - 1 + k);
+      if (onDeck(start)) runs.push({ cls, name, pts: range.map((k) => point(ids[k]!)), h: range.map((k) => h[ids[k]!]!) });
+      else runs.push({ cls, name, pts: range.filter((k, n) => original[k] || n === 0 || n === range.length - 1).map((k) => point(ids[k]!)) });
+      start = end + 1;
+    }
+  }
+
+  // The driving graph: every piece but pedestrian bridges, keeping the largest connected part.
+  const drivable = pieces.filter((p) => p.cls !== 'path');
+  const parent = new Map<number, number>();
+  const root = (i: number): number => {
+    const up = parent.get(i) ?? i;
+    if (up === i) return i;
+    const top = root(up);
+    parent.set(i, top);
+    return top;
+  };
+  for (const { ids } of drivable) parent.set(root(ids[0]!), root(ids.at(-1)!));
+  const lengths = drivable.map(({ ids }) => ids.reduce((sum, id, i) => (i ? sum + distance(ids[i - 1]!, id) : 0), 0));
+  const size = new Map<number, number>();
+  drivable.forEach(({ ids }, i) => size.set(root(ids[0]!), (size.get(root(ids[0]!)) ?? 0) + lengths[i]!));
+  const total = lengths.reduce((a, b) => a + b, 0);
+  const [main, mainLength] = [...size].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]!;
+
+  const graph: RoadGraph = { nodes: [], edges: [] };
+  const nodes = new Map<number, number>();
+  const node = (i: number) => {
+    let id = nodes.get(i);
+    if (id === undefined) {
+      nodes.set(i, (id = graph.nodes.length / 2));
+      graph.nodes.push(round(x[i]!), round(z[i]!));
+    }
+    return id;
+  };
+  for (const { cls, oneWay, ids, original } of drivable) {
+    if (root(ids[0]!) !== main) continue;
+    const bridge = ids.some((i) => deck[i]);
+    const kept = bridge ? ids : ids.filter((_, k) => original[k]);
+    graph.edges.push({
+      a: node(ids[0]!), b: node(ids.at(-1)!), cls, oneWay, speed: SPEED[cls],
+      pts: kept.flatMap((i) => [round(x[i]!), round(z[i]!)]),
+      ...(bridge ? { deck: kept.map((i) => round(h[i]!)) } : {}),
+    });
+  }
+
+  // What the decks are, and what they rest on.
+  const byReason: Record<string, number> = {};
+  const byName = new Map<string, { length: number; reason: string }>();
+  for (const { name, cls, ids } of pieces) {
+    for (let i = 1; i < ids.length; i++) {
+      const a = ids[i - 1]!, b = ids[i]!;
+      if (!deck[a] || !deck[b]) continue;
+      const reason = why.get(a) === 'City bridge outline' || why.get(b) === 'City bridge outline' ? 'City bridge outline' : why.get(a)!;
+      byReason[reason] = (byReason[reason] ?? 0) + distance(a, b);
+      if (reason !== 'City bridge outline' && cls !== 'path') {
+        const key = name || `unnamed ${cls}`;
+        const entry = byName.get(key) ?? { length: 0, reason };
+        entry.length += distance(a, b);
+        byName.set(key, entry);
+      }
+    }
+  }
+  const km = (m: number) => (m / 1000).toFixed(1);
+  const dropped = [...size].filter(([id]) => id !== main);
+  const report = [
+    `roads: ${rows.length} records read, ${lines.length} lines inside the map (${outside} lines outside it, skipped`
+      + `${Object.keys(unknown).length ? `; unknown classes skipped: ${JSON.stringify(unknown)}` : ''})`,
+    `roads: ${snapped} loose ends within 5 m of another road joined to it; ${pieces.length} pieces between junctions`,
+    `roads: ${(100 * mainLength / total).toFixed(2)}% of ${km(total)} km drivable is one network; `
+      + `${dropped.length} disconnected groups (${km(total - mainLength)} km, longest ${km(Math.max(0, ...dropped.map((d) => d[1])))} km) left out of graph.json but still drawn`,
+    `roads: ${grades.nodes} shared vertices split where a City bridge says one road passes over the other (other shared vertices stay junctions)`,
+    `roads: ${stats.crossings} grade-separated crossings: upper road from pedestrian class ${stats.byClass}, `
+      + `bridge location name ${stats.byName}, bridge outline direction ${stats.byPolygon}, higher approaches ${stats.byApproach} (guessed); ${stats.atGrade} left at grade`,
+    `roads: deck length by evidence (km): ${Object.entries(byReason).sort().map(([k, v]) => `${k} ${km(v)}`).join(', ')}`,
+    `roads: guessed decks, without a City bridge outline (${byName.size} road names): `
+      + [...byName].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1))
+        .map(([name, { length, reason }]) => `${name} ${Math.round(length)} m (${reason})`).join('; '),
+  ];
+  return { runs, graph, report };
+};
+
+/** Adds each run to the tiles it passes through, cut at their borders. */
+export const addRoads = (tiles: TileData[], runs: readonly Run[]) => {
+  for (const { cls, pts, h } of runs) {
+    const open = new Map<number, { pts: number[]; deck: number[] }>();
+    const finish = (index: number) => {
+      const line = open.get(index);
+      open.delete(index);
+      if (!line || line.pts.length < 4) return;
+      tiles[index]!.roads.push({ pts: line.pts, cls, width: WIDTH[cls], ...(h ? { deck: line.deck } : {}) });
+    };
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!, b = pts[i]!;
+      const column = (v: number) => Math.max(0, Math.min(TILES_X - 1, Math.floor((v - WORLD_BOUNDS.minX) / TILE_SIZE)));
+      const row = (v: number) => Math.max(0, Math.min(TILES_Z - 1, Math.floor((v - WORLD_BOUNDS.minZ) / TILE_SIZE)));
+      for (let ix = column(Math.min(a[0], b[0])); ix <= column(Math.max(a[0], b[0])); ix++) {
+        for (let iz = row(Math.min(a[1], b[1])); iz <= row(Math.max(a[1], b[1])); iz++) {
+          const { ox, oz } = tileOrigin(ix, iz);
+          const cut = clipSegment(a, b, { minX: ox, maxX: ox + TILE_SIZE, minZ: oz, maxZ: oz + TILE_SIZE });
+          if (!cut) continue;
+          const index = tileIndex(ix, iz);
+          const at = (t: number): [number, number, number] => [
+            Math.round((a[0] + (b[0] - a[0]) * t - ox) * 10) || 0, Math.round((a[1] + (b[1] - a[1]) * t - oz) * 10) || 0,
+            h ? Math.round((h[i - 1]! + (h[i]! - h[i - 1]!) * t) * 10) || 0 : 0,
+          ];
+          // A line that left this tile and came back starts again.
+          if (cut[0] > 0) finish(index);
+          let line = open.get(index);
+          if (!line) {
+            const [px, pz, py] = at(cut[0]);
+            open.set(index, (line = { pts: [px, pz], deck: [py] }));
+          }
+          const [px, pz, py] = at(cut[1]);
+          if (line.pts.at(-2) !== px || line.pts.at(-1) !== pz) { line.pts.push(px, pz); line.deck.push(py); }
+          if (cut[1] < 1) finish(index);
+        }
+      }
+    }
+    for (const index of [...open.keys()]) finish(index);
+  }
+};
+
+/** The paved strips of road that lie on the ground, as polygons. */
+export const pavedStrips = (runs: readonly Run[]): Polygon[] => runs.filter((r) => !r.h && r.cls !== 'path').flatMap(({ cls, pts }) =>
+  pts.slice(1).map((b, i) => {
+    const a = pts[i]!;
+    const half = WIDTH[cls] / 2;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const ux = ((b[0] - a[0]) / length) * half, uz = ((b[1] - a[1]) / length) * half;
+    return {
+      outer: [a[0] - ux - uz, a[1] - uz + ux, b[0] + ux - uz, b[1] + uz + ux, b[0] + ux + uz, b[1] + uz - ux, a[0] - ux + uz, a[1] - uz - ux],
+      holes: [],
+    };
+  }));

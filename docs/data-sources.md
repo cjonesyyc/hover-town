@@ -21,10 +21,13 @@ Projection test: lon/lat (−114.224146, 51.156771) → (−15679.87, 5668983.40
 | Building outlines (2D) | `uc4c-6kbd` | About 52,000 in area; has a type code |
 | Street centreline | `4dx8-rtm5` | `ctp_class`, `one_way`, `line` |
 | Terrain, 2 m | `eink-tu9p` | Zip; see below |
-| Water | `47bt-eefd` | Polygons: lakes and watercourses |
+| Water | `47bt-eefd` | Polygons: lakes and watercourses. Spatial filters lose river polygons; fetch all 4,702 rows (37 MB) and filter locally |
 | Land use | `qe6k-p9nh` | `generalize` gives ground colour and district type |
 | Public trees | `tfs4-3wwa` | About 66,000 in the central area; thin to 15,000 |
 | Parks | `kami-qbfh` | Polygons |
+| Bridges | `vchq-db2i` | Outlines, plus "carried/crossed" road names |
+| Plus 15 Bridges | `fu7z-c7ar` | Skywalks with posted clearance |
+| Community boundaries | `surr-xmvs` | |
 | LRT tracks / stations | `ic67-rkd7` / `2axz-xm4q` | Track geometry in `the_geom` |
 
 Query form: `GET /resource/<id>.json?$query=<SoQL>`, URL-encoded. Request gzip. Page by a stable key.
@@ -46,16 +49,27 @@ Downtown matches are often the wrong shape (podiums, linked towers), which is wh
 
 `polygon` is a `GEOMETRYCOLLECTION Z` of line strings. The roof parts are those with every point above the base height; the rest are walls and floors. In 1,000 sampled buildings every set of roof parts closed. For tall buildings keep each roof part as its own prism, so podiums and setbacks survive.
 
+Learned while building it:
+- Also fetch `polygon` when two records share one outline, or both get drawn. In all 7,061 buildings needed it (116 MB).
+- Curved and sloped roofs arrive as many small triangles; merge them. Antennas are upright fins with no roof face; without an added prism the Calgary Tower stops at 174 m.
+- Raised parts (+15 skywalks, the Calgary Tower pod) need `bottom`, or they become walls down to the street.
+
 ## Terrain: fetch only what is needed
 The split archive is 1.5 GB but the server supports byte ranges. Attachment: `/api/views/eink-tu9p/files/6eacea69-c7bf-487e-8c2d-f16768ffcda4?download=true`.
 
 1. Fetch the last 1 MB and read the zip directory.
-2. Pick the `.asc` entries for township 24, range 1, west of the 5th: names `S<section>24015.asc`. There are 36, about 1 MB each packed. Add neighbouring townships if the area has gaps.
+2. Pick the `.asc` entries for township 24, range 1, west of the 5th: names `S<section>24015.asc`. There are 36, about 1 MB each packed. They stop short of the west edge, so also use the six east-column sections of range 2.
 3. Fetch each entry by range and inflate it (raw deflate).
 
 Verified on `S1624015.asc`: 863 × 868 cells, 2 m, corner (−6701, 5655671), nodata −9999. Elevations are in metres (about 1050 downtown).
 
+## Roads and bridges
+- The centreline shares a vertex where roads cross at different levels, so an overpass looks like a junction. The Bridges dataset's names separate them (103 split).
+- About 6.8 km of ramps and approaches have guessed deck heights; the pipeline prints the list.
+
 ## Known limits
+- LRT is drawn at ground level only: no tunnels and no LRT bridges.
+- 21 raised building parts have less than the 3.3 m the helicopter needs to pass under. That is what the City data says.
 - Building heights come from 2018 and 2020 LiDAR. Newer towers are missing; add notable ones by hand.
 - `place_name` holds old names ("HUSKY TOWER" is the Calgary Tower) and company names. Use it to find landmarks, not as on-screen text.
 - Drop `has_secondarysuite`, `opf_parcel_cpid` and every other field the game does not need.
