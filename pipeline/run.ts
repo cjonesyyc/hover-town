@@ -13,7 +13,7 @@ import { polygonIndex, readLand, readTrees } from './land.ts';
 import { stats, writeAtomic } from './lib/download.ts';
 import { boxOf, inPolygon, insidePoints } from './lib/geo.ts';
 import { Grid } from './lib/spatial.ts';
-import { skylineOf, writeManifest } from './manifest.ts';
+import { writeManifest } from './manifest.ts';
 import { WIDTH } from './network.ts';
 import { peaceBridge, peaceTube } from './peace.ts';
 import { buildPlaces, createSite, worldRings } from './places.ts';
@@ -169,7 +169,7 @@ await Promise.all([
   writeTiles(out, only ? tiles.filter((t) => only.has(`${t.ix}_${t.iz}`)) : tiles),
 ]);
 
-// W4: places, skyline and manifest (a trial run stops before these).
+// W4: places and manifest (a trial run stops before these).
 if (!only) {
   const decks = runs.filter((r) => r.h).flatMap((r) => r.pts);
   const site = createSite({
@@ -178,14 +178,12 @@ if (!only) {
   });
   const names = new Map(records.map((r) => [Number(r.struct_id), r.place_name ?? '']));
   const places = buildPlaces({ site, tiles, names, peace, communities: communityRows });
-  const skyline = skylineOf(tiles);
   await Promise.all([
     writeAtomic(join(out, 'graph.json'), JSON.stringify(roads.graph)),
     writeAtomic(join(out, 'places.json'), JSON.stringify(places)),
-    writeAtomic(join(out, 'skyline.json'), JSON.stringify(skyline)),
   ]);
   await writeManifest(out, tiles, sources);
-  console.log(`places: ${count(places, (p) => p.kind)}; skyline: ${skyline.length} buildings; graph: ${roads.graph.nodes.length / 2} nodes, ${roads.graph.edges.length} edges`);
+  console.log(`places: ${count(places, (p) => p.kind)}; graph: ${roads.graph.nodes.length / 2} nodes, ${roads.graph.edges.length} edges`);
 }
 
 console.log(`wrote ${out} in ${((performance.now() - began) / 1000).toFixed(1)} s `

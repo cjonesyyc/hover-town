@@ -1,9 +1,11 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createRng, type Building, type World } from '../contracts/index.ts';
 import { createFakeWorld } from '../contracts/fakeWorld.ts';
 import { createChase, type ChaseTarget } from './chase.ts';
 import { bodyShape, SKIDS } from './helicopter.ts';
 import { addBuilding } from './mesh/buildings.ts';
+import { createLookDown, FLOOR_EYE } from './lookDown.ts';
 import { MeshWriter } from './mesh/writer.ts';
 import { createObstacles } from './obstacles.ts';
 
@@ -91,6 +93,91 @@ describe('chase camera', () => {
     for (let i = 0; i < 180; i++) late = chase.update({ ...still, y: 50, above: 48, heading: Math.PI / 2, speed: 60 }, 1 / 60);
     expect(late.x).toBeLessThan(-15);
     expect(late.fov).toBeGreaterThan(73);
+  });
+});
+
+describe('seeing below', () => {
+  /** Flies a height profile and reports, for each frame, where the spot below the helicopter and the helicopter are in the picture, −1…1 up. */
+  const fly = (frames: number, state: (i: number) => { above: number; climb: number; speed?: number; goal?: number }, share = 52 / 240) => {
+    const o = createObstacles(withBuilding([]));
+    // An empty place: the test building is far away.
+    o.gather(500, 500);
+    const chase = createChase({ ...createFakeWorld(), heightAt: () => 0 }, o);
+    const camera = new THREE.PerspectiveCamera(58, 1.78, 1, 1000);
+    let was: { y: number; z: number } | null = null, jump = 0;
+    const out: { spot: number; heli: number; tilt: number }[] = [];
+    for (let i = 0; i < frames; i++) {
+      const { above, climb, speed = 0, goal } = state(i), y = above + SKIDS;
+      const c = chase.update({ ...still, x: 500, z: 500, y, above, climb, speed, goal: goal ?? Infinity }, 1 / 60);
+      camera.fov = c.fov;
+      camera.setViewOffset(1000, 562, 0, (562 * share) / 2, 1000, 562);
+      camera.position.set(c.x, c.y, c.z);
+      camera.lookAt(c.lookX, c.lookY, c.lookZ);
+      camera.updateMatrixWorld();
+      out.push({ spot: new THREE.Vector3(500, 0, 500).project(camera).y, heli: new THREE.Vector3(500, y, 500).project(camera).y, tilt: Math.atan2(c.y - c.lookY, Math.hypot(c.x - c.lookX, c.z - c.lookZ)) });
+      if (was) jump = Math.max(jump, Math.hypot(c.y - y - was.y, c.z - was.z));
+      was = { y: c.y - y, z: c.z };
+    }
+    return { out, jump };
+  };
+  /** Shift held at 60 m: 8 m/s, gentler near the ground. */
+  const descent = () => {
+    let above = 60, climb = 0;
+    return () => {
+      climb += (Math.max(-8, -0.6 - above * 0.5) - climb) / 20;
+      above = Math.max(0, above + climb / 60);
+      return { above, climb: above > 0 ? climb : 0 };
+    };
+  };
+  it.each([[52 / 240], [78 / 450]])('keeps the landing spot above the panel through a descent from 60 m (panel %f)', (share) => {
+    const { out, jump } = fly(60 * 12, descent(), share);
+    // A second and a half to believe it and swing; the top fifth belongs to the call card.
+    for (const [i, { spot, heli }] of out.entries()) if (i > 90) {
+      expect(spot, `frame ${i}`).toBeGreaterThan(-1 + 2 * share);
+      expect(heli, `frame ${i}`).toBeLessThan(0.52);
+    }
+    expect(jump).toBeLessThan(0.5);
+  });
+  it('looks down when hovering near the target, and eases back when leaving', () => {
+    const { out, jump } = fly(900, (i) => ({ above: 40, climb: 0, goal: i < 400 ? 10 : 400 }));
+    expect(out[399]!.spot).toBeGreaterThan(-0.56);
+    expect(out[899]!.tilt).toBeLessThan(out[399]!.tilt / 2);
+    expect(jump).toBeLessThan(0.5);
+  });
+  it('ignores short taps of Shift and leaves fast level flight alone', () => {
+    const calm = fly(600, () => ({ above: 60, climb: 0 })).out[599]!.tilt;
+    const taps = fly(600, (i) => ({ above: 60, climb: i % 45 < 14 ? -4 : 0 })).out.map((o) => o.tilt);
+    // What is left is the small bob the camera always had.
+    expect(Math.max(...taps) - calm).toBeLessThan(0.03);
+    const fast = fly(600, () => ({ above: 15, climb: 0, speed: 60, goal: 5 })).out.at(-1)!.tilt;
+    expect(fast).toBeLessThan(0.2);
+  });
+});
+
+describe('look-down key', () => {
+  const here = { x: 10, y: 3, z: -40, vx: 0, vz: 0, above: 1.5 };
+  it('swings up in about 0.2 s and back', () => {
+    const o = createObstacles(withBuilding([]));
+    const look = createLookDown(o);
+    const shares = Array.from({ length: 26 }, (_, i) => look.update(here, i < 13, false, 1 / 60).share);
+    expect(shares[12]).toBe(1);
+    expect(shares[25]).toBe(0);
+    for (let i = 1; i < 26; i++) expect(Math.abs(shares[i]! - shares[i - 1]!)).toBeLessThan(0.15);
+  });
+  it('comes down before a skywalk and never has it in between', () => {
+    const o = createObstacles(withBuilding([{ ring: square, top: 150, bottom: 100 }]));
+    const look = createLookDown(o);
+    const seen: number[] = [];
+    for (let z = -40; z < 60; z += 8 / 60) {
+      o.gather(10, z);
+      const { up, floor, share } = look.update({ ...here, z, vz: 8 }, true, false, 1 / 60);
+      expect(o.blocked(10, here.y + up, z, 0.7)).toBe(false);
+      if (z > 0 && z < 20) expect(here.y + up).toBeLessThan(10);
+      if (share === 1) seen.push(floor ? FLOOR_EYE : up);
+    }
+    expect(seen[0]).toBeGreaterThan(14);
+    expect(seen.at(-1)).toBeGreaterThan(14);
+    expect(look.update(here, true, true, 1 / 60)).toMatchObject({ floor: true, up: FLOOR_EYE });
   });
 });
 

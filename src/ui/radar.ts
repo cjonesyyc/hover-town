@@ -1,4 +1,4 @@
-import { Surface, type Snapshot, type World } from '../contracts/index.ts';
+import { Surface, type Mission, type Snapshot, type World } from '../contracts/index.ts';
 import type { DrawText } from './font.ts';
 
 /** Metres per map pixel. */
@@ -37,11 +37,12 @@ export const bakeMap = (world: World): HTMLCanvasElement => {
 
 const MARK = { base: ['B', '#ffd24a'], hospital: ['H', '#ffffff'] } as const;
 
-/** Draws the map around `centre` (world metres) into a box. `turn` is the heading shown upwards; `cell` is metres per pixel. */
+/** Draws the map around `centre` (world metres) into a box. `turn` is the heading shown upwards; `cell` is metres per pixel, `fine` how many steps each pixel is split into. */
 export const drawRadar = (
   ctx: CanvasRenderingContext2D, text: DrawText, map: HTMLCanvasElement, world: World, snap: Snapshot, blink: boolean,
-  box: { x: number; y: number; w: number; h: number }, centre: { x: number; z: number }, turn: number, cell: number,
+  box: { x: number; y: number; w: number; h: number }, centre: { x: number; z: number }, turn: number, cell: number, fine = 1,
 ): void => {
+  const snapTo = (v: number) => Math.round(v * fine) / fine;
   const { x, y, w, h } = box;
   const { pos, heading } = snap.heli;
   const cx = x + Math.floor(w / 2), cy = y + Math.floor(h / 2);
@@ -60,30 +61,51 @@ export const drawRadar = (
   ctx.restore();
 
   const sin = Math.sin(turn), cos = Math.cos(turn);
-  const mark = (px: number, pz: number, letter: string, color: string) => {
+  const mark = (px: number, pz: number, letter: string, color: string, solid = false) => {
     const dx = (px - centre.x) / cell, dz = (pz - centre.z) / cell;
     let mx = dx * cos + dz * sin, my = -dx * sin + dz * cos;
     // Out of range: a smaller box on the rim shows the direction.
     const k = Math.max(Math.abs(mx) / (w / 2 - 5), Math.abs(my) / (h / 2 - 6), 1);
     mx /= k; my /= k;
-    const bx = Math.round(cx + mx) - 4, by = Math.round(cy + my) - 5;
+    const bx = snapTo(cx + mx) - 4, by = snapTo(cy + my) - 5;
     ctx.fillStyle = color;
     ctx.fillRect(bx, by, 9, 11);
     ctx.fillStyle = '#14181c';
-    if (k === 1) ctx.fillRect(bx + 1, by + 1, 7, 9);
-    text(letter, bx + 2, by + 2, k === 1 ? color : '#14181c');
+    const hollow = k === 1 && !solid;
+    if (hollow) ctx.fillRect(bx + 1, by + 1, 7, 9);
+    text(letter, bx + 2, by + 2, hollow ? color : '#14181c');
   };
-  for (const p of world.places) if (p.kind === 'base' || p.kind === 'hospital') mark(p.pos.x, p.pos.z, MARK[p.kind][0], MARK[p.kind][1]);
-  for (const m of snap.missions) if (m.status === 'active' && blink) mark(m.target.x, m.target.z, '!', '#ff9a3c');
+  /** Zoomed in, the landing circle is drawn to scale instead of a letter on top of it. */
+  const close = cell < 8;
+  const target = (m: Mission) => {
+    const dx = (m.target.x - centre.x) / cell, dz = (m.target.z - centre.z) / cell;
+    const mx = snapTo(cx + dx * cos + dz * sin), my = snapTo(cy - dx * sin + dz * cos);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.strokeStyle = '#ff9a3c';
+    ctx.beginPath();
+    ctx.arc(mx + 0.5, my + 0.5, m.radius / cell, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.fillStyle = blink ? '#ff9a3c' : '#ffffff';
+    ctx.fillRect(mx - 1, my - 1, 3, 3);
+    ctx.restore();
+  };
+  const onTarget = (px: number, pz: number) => close && snap.missions.some((m) => m.status === 'active' && Math.hypot(m.target.x - px, m.target.z - pz) < 40);
+  for (const p of world.places) if ((p.kind === 'base' || p.kind === 'hospital') && !onTarget(p.pos.x, p.pos.z)) mark(p.pos.x, p.pos.z, MARK[p.kind][0], MARK[p.kind][1]);
+  // The target blinks between two looks, so it never vanishes.
+  for (const m of snap.missions) if (m.status === 'active' && !close) mark(m.target.x, m.target.z, '!', blink ? '#ff9a3c' : '#fff2d0', blink);
 
-  // Helicopter arrow.
+  // Helicopter arrow, then the target over it when they are this close.
   const ax = (pos.x - centre.x) / cell, az = (pos.z - centre.z) / cell;
   ctx.save();
-  ctx.translate(Math.round(cx + ax * cos + az * sin) + 0.5, Math.round(cy - ax * sin + az * cos) + 0.5);
+  ctx.translate(cx + ax * cos + az * sin + 0.5, cy - ax * sin + az * cos + 0.5);
   ctx.rotate(heading - turn);
   ctx.fillStyle = '#14181c';
   ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(5, 5); ctx.lineTo(-5, 5); ctx.fill();
   ctx.fillStyle = '#9ff0a8';
   ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(3, 4); ctx.lineTo(-3, 4); ctx.fill();
   ctx.restore();
+  if (close) for (const m of snap.missions) if (m.status === 'active') target(m);
 };

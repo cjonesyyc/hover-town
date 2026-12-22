@@ -3,10 +3,12 @@ import { contains, createDeckFinder, createPrismFinder, isPier, topAt } from './
 import { ceilingOver, easeAtEdge, floorUnder, hitUnderside, hitWalls, slide, touchDown, type Contact, type WallHit } from './contact.ts';
 import { createFlight, loadOf, stepFlight, type Surroundings } from './flight.ts';
 import { axis, clamp, follow, wrapAngle } from './math.ts';
-import { BODY, CRASH, DAMAGE, DT, FUEL, GROUND, HEIGHT, MAGPIE, ROTOR, SERVICE, START } from './tuning.ts';
+import { createDirector } from './missions/director.ts';
+import { createSlots } from './slots.ts';
+import { createTraffic, type Obstacle } from './traffic.ts';
+import { BODY, CALLS, CRASH, DAMAGE, DT, FUEL, GROUND, HEIGHT, MAGPIE, ROTOR, SERVICE, START, TRAFFIC, WALKERS } from './tuning.ts';
+import { createWalkers } from './walkers.ts';
 import { createWind } from './wind.ts';
-
-const NONE = new Float32Array();
 
 /** Damage points for a speed: nothing when safe, Infinity when it is a crash. */
 const cost = (speed: number, safe: number, crash: number, perUnit: number): number =>
@@ -45,6 +47,11 @@ export const createSim: CreateSim = (world, seed) => {
   }, wrapAngle(home.heading ?? 0));
 
   let s = aboveBase();
+  const crowd = createSlots(WALKERS.most + CALLS.slots);
+  const director = createDirector(world, seed, home, findPrisms, crowd, model.seats);
+  const stepTraffic = createTraffic(world, seed);
+  const stepWalkers = createWalkers(world, seed, findParts, crowd);
+  let money = 0;
   let stock = { fuel: 1, damage: 0, water: 0, passengers: 0 };
   let tick = 0;
   /** Seconds until the wreck is replaced; 0 while flying. */
@@ -173,10 +180,16 @@ export const createSim: CreateSim = (world, seed) => {
         pos: { ...s.pos }, vel: { ...s.vel }, heading: s.heading, pitch: s.pitch, roll: s.roll, rotor: s.rotor,
         ...stock, grounded: s.grounded, wrecked: wreck > 0, model: model.name,
       };
-      return {
-        tick: ++tick, heli, missions: [], money: 0, reputation: 0, wind,
-        cars: NONE, people: NONE, fires: [], events,
-      };
+      const { missions, paid } = director.step(heli, events, (people) => { stock.passengers += people; });
+      heli.passengers = stock.passengers;
+      money += paid;
+      const viewer = { pos: heli.pos, vel: heli.vel, jumped: tick === 0 || events.some((e) => e.t === 'respawn') };
+      stepWalkers(viewer);
+      const { x, y, z } = heli.pos;
+      const blocks: Obstacle[] = [{ x, y: y - GROUND.skids, z, r: TRAFFIC.heliRoom, low: TRAFFIC.heliLow }];
+      for (const p of director.people()) blocks.push({ x: p.x, y: p.y, z: p.z, r: TRAFFIC.personRoom, low: 1 });
+      const cars = stepTraffic(viewer, blocks);
+      return { tick: ++tick, heli, missions, money, reputation: 0, wind, cars, people: crowd.flush(), fires: [], events };
     },
     save: () => '{}',
   };

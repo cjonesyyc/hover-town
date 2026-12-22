@@ -88,11 +88,6 @@ describe('fake world', () => {
     expect(spans).toHaveLength(3);
     expect(spans.some(({ a, b }) => a.x === 125 && a.z < z && b.z > z && a.y > 7.9)).toBe(true);
   });
-  it('lists every building over 30 m in the skyline', () => {
-    const tall = boxes.filter(({ b }) => b.parts.some((p) => p.top - b.base > 300)).map(({ b }) => b.id).sort();
-    expect(tall.length).toBeGreaterThanOrEqual(8);
-    expect(world.skyline.map((p) => p.b.id).sort()).toEqual(tall);
-  });
   it('finds a building from nearby and not from far away', () => {
     const { b, minX, minZ } = boxes[0]!;
     expect(world.buildingsNear(minX - 5, minZ, 6).map((p) => p.b.id)).toContain(b.id);

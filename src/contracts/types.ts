@@ -103,8 +103,6 @@ export interface World {
   tiles: readonly { ix: number; iz: number }[];
   /** Returns the same cached object every time; callers may ask often and must not change it. */
   loadTile(ix: number, iz: number): Promise<TileData>;
-  /** Every building taller than 30 m, for the distant skyline. Available without loading tiles. */
-  skyline: readonly PlacedBuilding[];
   /**
    * Ground or water-surface height, ignoring bridges. Clamps outside the bounds.
    * The real world blends bilinearly between 10 m grid points; terrain meshes must use the same grid points.
@@ -154,22 +152,52 @@ export interface Heli {
   wrecked: boolean;
   model: string;
 }
+/**
+ * What the pilot must do now. Medevac: `reach` the patient, `board` while they climb in, `deliver` to the
+ * hospital, `unload` there. Fire and jam use `reach` and `work`.
+ */
+export type MissionStage = 'reach' | 'board' | 'deliver' | 'unload' | 'work';
 export interface Mission {
   id: number;
   type: 'medevac' | 'fire' | 'jam';
-  stage: string;
+  stage: MissionStage;
+  /** Where to go in this stage: the patient, then the hospital pad. On the ground, or on the deck or roof they stand on. */
   target: Vec3;
-  /** Seconds. */
+  /** Metres. Landing (or working) this close to `target` counts. */
+  radius: number;
+  /** Plain name of where `target` is, for the panel: a community or a hospital. */
+  place: string;
+  /** Seconds until the call is lost. For medevac this is the patient's health: rough flying makes it drop faster. */
   timeLeft: number;
+  /** Seconds the call started with. */
+  timeLimit: number;
+  /** Dollars offered; on a win it becomes what was really paid. */
   reward: number;
+  /** Finished calls stay in the list for a few seconds with their result, then go. */
   status: 'active' | 'won' | 'lost';
-  /** 0…1 */
+  /** 0…1 through the current stage where that means something (boarding, unloading, working); otherwise 0. */
   progress: number;
 }
 export type GameEvent =
-  | { t: 'dispatch' | 'missionEnd'; mission: number; text: string }
+  /** Radio lines for the panel, under 60 characters: a new call, news during it (`update`), and how it ended. */
+  | { t: 'dispatch' | 'update' | 'missionEnd'; mission: number; text: string }
   /** `crash` marks the impact. `respawn` marks the jump back to base after a crash or tow: cut, do not blend. */
   | { t: 'crash' | 'bump' | 'tow' | 'respawn' | 'hardLanding' | 'splash' | 'scoop' | 'board' | 'unboard'; at: Vec3 };
+/** What a person is doing, in `Snapshot.people`. They have no heading: draw them facing the way they move, or the helicopter. */
+export const Person = {
+  stand: 0,
+  walk: 1,
+  run: 2,
+  /** Jumping and waving at the helicopter for help. */
+  wave: 3,
+  /** Lying hurt on the ground. */
+  hurt: 4,
+  cheer: 5,
+} as const;
+export type PersonState = (typeof Person)[keyof typeof Person];
+export const CAR_STRIDE = 4;
+export const PERSON_STRIDE = 4;
+export const JUMP = 10;
 /** State after one step. Never changed after it is returned. `events` covers that step only. */
 export interface Snapshot {
   tick: number;
@@ -179,9 +207,13 @@ export interface Snapshot {
   reputation: number;
   /** m/s */
   wind: Vec3;
-  /** x,y,z,heading per car. */
+  /**
+   * x,y,z,heading per car (CAR_STRIDE); y is the road surface under its middle. A car keeps its slot while it exists,
+   * and its look follows from the slot number. An empty slot has NaN for x. A slot that moved more than
+   * JUMP metres since the last snapshot holds a different car: do not blend it. The length may differ between snapshots.
+   */
   cars: Float32Array;
-  /** x,y,z,state per person. */
+  /** x,y,z,state per person (PERSON_STRIDE), with y at their feet and state from `Person`. Same slot rules as cars; empty is NaN. */
   people: Float32Array;
   fires: readonly { building: number; at: Vec3; heat: number }[];
   events: readonly GameEvent[];

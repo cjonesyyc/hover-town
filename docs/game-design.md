@@ -14,7 +14,7 @@ Call comes in → fly there → do a skilled thing (land, scoop, shout) → get 
 A session is 10–20 minutes. Crossing the first map takes about 2.5 minutes at top speed.
 
 ## Flight: arcade with weight
-- Keyboard: `W/S` pitch, `A/D` turn, `Q/E` strafe, `Space/Shift` climb/descend, `F` use tool, `M` megaphone, `C` camera, `Tab` map. Gamepad supported.
+- Keyboard: `W/S` pitch, `A/D` turn, `Q/E` strafe, `Space/Shift` climb/descend, `F` use tool, `M` megaphone, `C` camera, `V` (hold) look straight down, `Tab` map. Gamepad supported.
 - Releasing the controls levels the helicopter and brakes it to a hover within about 3 s. Height holds automatically.
 - Weight comes from acceleration lag, banking into turns, and passengers or water making it sluggish.
 - Ground effect: a soft cushion below 8 m. No torque, stall or vortex-ring simulation.

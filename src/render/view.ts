@@ -1,12 +1,18 @@
 import * as THREE from 'three';
-import { mixHeading } from '../contracts/index.ts';
+import { mixHeading, type Snapshot } from '../contracts/index.ts';
 import type { CameraMode, CreateView, View } from '../contracts/view.ts';
+import { currentCall } from '../ui/call.ts';
 import { createHud } from '../ui/hud.ts';
+import type { Bearing } from '../ui/pointer.ts';
+import { createCars } from './cars.ts';
 import { createChase, type ChaseTarget } from './chase.ts';
 import { createCut } from './cut.ts';
 import { createEffects, type EffectState } from './effects.ts';
-import { createCockpit, createHelicopter, SKIDS } from './helicopter.ts';
+import { createCockpit, createHelicopter, HOOD_TOP, SKIDS } from './helicopter.ts';
+import { createLookDown } from './lookDown.ts';
+import { createMarkers } from './markers.ts';
 import { createObstacles } from './obstacles.ts';
+import { createPeople } from './people.ts';
 import { createRetroPass } from './retro.ts';
 import { createSky } from './sky.ts';
 import { Tiles, type BuildTimes } from './tiles.ts';
@@ -34,11 +40,16 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
   const cockpit = createCockpit();
   const effects = createEffects();
   const obstacles = createObstacles(world);
+  const cars = createCars(world);
+  const people = createPeople(waterTime);
+  const markers = createMarkers(world);
   const chase = createChase(world, obstacles);
   chase.open();
+  const lookDown = createLookDown(obstacles);
+  let wantDown = false;
   const hud = createHud(hudRoot, world);
   const scene = new THREE.Scene();
-  scene.add(sky.mesh, tiles.group, heli.shadow, heli.group, effects.mesh);
+  scene.add(sky.mesh, tiles.group, heli.shadow, heli.group, effects.mesh, cars.group, people.mesh, markers.group);
   const home = world.places.find((p) => p.kind === 'base')?.pos ?? null;
   const camera = new THREE.PerspectiveCamera(fixed?.fov ?? 60, 1, 1, 14000);
   camera.rotation.order = 'YXZ';
@@ -69,6 +80,28 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
   /** Reused every frame. */
   const target: ChaseTarget = { x: 0, y: 0, z: 0, heading: 0, speed: 0, climb: 0, above: 0 };
   const effect: EffectState = { x: 0, y: 0, z: 0, above: 0, floor: 0, surface: 0, rotor: 0, damage: 0, wrecked: false, wind: { x: 0, y: 0, z: 0 } };
+  const bearing: Bearing = { on: false, x: 0, y: 0, ahead: false, right: 0, up: 0, back: 0, distance: 0, drop: 0, dash: 0 };
+  const point = new THREE.Vector3();
+  /** Finds the current target in the picture. Call once the camera is in place. */
+  const aim = (missions: Snapshot['missions'], x: number, y: number, z: number) => {
+    const call = currentCall(missions);
+    bearing.on = call !== null && call.status === 'active' && call.stage !== 'board' && call.stage !== 'unload';
+    if (!call) return;
+    const { target: t } = call;
+    bearing.distance = Math.hypot(t.x - x, t.z - z);
+    bearing.drop = y - t.y;
+    camera.updateMatrixWorld();
+    point.set(t.x, t.y + 1, t.z).applyMatrix4(camera.matrixWorldInverse);
+    bearing.right = point.x;
+    bearing.up = point.y;
+    bearing.back = Math.max(0, point.z);
+    bearing.ahead = point.z < -camera.near;
+    if (!bearing.ahead) return;
+    point.applyMatrix4(camera.projectionMatrix);
+    bearing.x = point.x;
+    bearing.y = point.y;
+  };
+  const turnDown = new THREE.Quaternion(), facing = new THREE.Euler(0, 0, 0, 'YXZ'), place = new THREE.Vector3();
   let feet = 0;
   const floorAt = (x: number, z: number) => obstacles.floor(x, z, feet);
 
@@ -93,7 +126,7 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
       const x = mix(a.pos.x, b.pos.x, alpha), y = mix(a.pos.y, b.pos.y, alpha), z = mix(a.pos.z, b.pos.z, alpha);
       const heading = mixHeading(a.heading, b.heading, alpha);
       const pitch = mix(a.pitch, b.pitch, alpha), roll = mix(a.roll, b.roll, alpha);
-      for (const e of events) if (e.t === 'respawn') { chase.cut(); chase.open(); effects.clear(); }
+      for (const e of events) if (e.t === 'respawn') { chase.cut(); chase.open(); lookDown.cut(); effects.clear(); }
 
       obstacles.gather(x, z);
       feet = y - SKIDS;
@@ -106,7 +139,6 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
       const flying = !fixed && mode === 'cockpit';
       // A wreck is only worth seeing from outside.
       const pilot = flying && !b.wrecked;
-      heli.setInside(pilot);
       waterTime.value = now % 3600;
 
       Object.assign(effect, { x, y, z, above, floor, rotor: b.rotor, damage: b.damage, wrecked: b.wrecked, wind: curr.wind });
@@ -126,11 +158,37 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
         target.x = x; target.y = y; target.z = z; target.heading = heading; target.above = above;
         target.speed = Math.hypot(b.vel.x, b.vel.z);
         target.climb = b.vel.y;
+        const call = currentCall(curr.missions);
+        target.goal = call?.status === 'active' ? Math.hypot(call.target.x - x, call.target.z - z) : Infinity;
         const c = chase.update(target, dt);
         camera.position.set(c.x, c.y, c.z);
         camera.lookAt(c.lookX, c.lookY, c.lookZ);
         lens(camera, c.fov, c.close ? 0.4 : 1);
       }
+      let look: Parameters<typeof heli.setLook>[0] = pilot ? 'cockpit' : 'outside';
+      const looking = !fixed && wantDown;
+      if (!fixed) {
+        const vx = b.vel.x, vz = b.vel.z;
+        const d = lookDown.update({ x, y, z, vx, vz, above }, looking, pilot, dt);
+        if (d.share > 0) {
+          place.copy(camera.position);
+          camera.position.lerp(point.set(x, y + d.up, z), d.share);
+          if (d.share < 1 && obstacles.blocked(camera.position.x, camera.position.y, camera.position.z, 0.6)) {
+            lookDown.finish(looking);
+            camera.position.lerpVectors(place, point, d.share);
+          }
+        }
+        if (d.share > 0) {
+          // Straight down with the nose up the screen.
+          turnDown.setFromEuler(facing.set(-Math.PI / 2, -heading, 0));
+          camera.quaternion.slerp(turnDown, d.share);
+          lens(camera, mix(camera.fov, 62, d.share), d.floor || camera.near < 1 ? 0.4 : 1);
+          if (!pilot || d.share > 0.35) look = d.floor ? 'floor' : d.share > 0.5 ? 'above' : 'outside';
+        }
+      }
+      heli.setLook(look);
+      // Top of the instrument hood below the middle of the view, as a share of half the picture's height.
+      bearing.dash = look === 'cockpit' ? HOOD_TOP / Math.tan((COCKPIT_FOV * Math.PI) / 360) : 0;
       if (!fixed && effects.shake > 0) {
         // Turning only, so shaking never pushes the camera into a wall.
         const k = effects.shake * effects.shake * 0.05;
@@ -143,9 +201,14 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
 
       // A wrecked or empty helicopter soon appears at the base, so have the city around it ready.
       tiles.update(camera.position.x, camera.position.z, !fixed && (b.wrecked || b.fuel <= 0) ? home : null);
-      hud.update(curr, above, events);
+      const respawned = events.some((e) => e.t === 'respawn');
+      cars.update(prev.cars, curr.cars, alpha, dt, camera.position, respawned);
+      people.update(prev.people, curr.people, alpha, dt, camera.position, x, z, respawned);
+      markers.update(curr.missions, now, x, z, camera.position);
+      aim(curr.missions, x, y, z);
+      hud.update(curr, above, events, bearing, looking);
       renderer.info.reset();
-      retro.render(scene, camera, pilot ? cockpit.scene : undefined, inside);
+      retro.render(scene, camera, look === 'cockpit' ? cockpit.scene : undefined, inside);
     },
     resize: (width, height) => {
       const size = retro.resize(width, height);
@@ -159,13 +222,14 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
         else c.setViewOffset(w, h, 0, covered / 2, w, h);
       }
     },
+    setLookDown: (on) => { wantDown = on; },
     setCamera: (m) => { if (m !== mode) chase.cut(); mode = m; },
     toggleMap: () => hud.toggleMap(),
     stats: () => ({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     dispose: () => {
       hud.dispose();
       tiles.dispose();
-      for (const part of [sky, heli, cockpit, effects, retro, renderer]) part.dispose();
+      for (const part of [sky, heli, cockpit, effects, cars, people, markers, retro, renderer]) part.dispose();
     },
   };
 };

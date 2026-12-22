@@ -24,23 +24,8 @@ const trace = (ctx: Ctx, pts: readonly number[]) => {
   for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i]!, pts[i + 1]!);
 };
 
-/** Shortens a line at both ends so markings stop before junctions. Ends at the tile border continue next door. */
-export const trimLine = (pts: readonly number[], by: number): number[] | null => {
-  const out = [...pts];
-  const border = (x: number, z: number) => x <= 0 || z <= 0 || x >= FULL || z >= FULL;
-  for (const end of [0, 1]) {
-    const k = end ? out.length - 2 : 0, m = end ? out.length - 4 : 2;
-    if (border(out[k]!, out[k + 1]!)) continue;
-    const dx = out[m]! - out[k]!, dz = out[m + 1]! - out[k + 1]!;
-    const l = Math.hypot(dx, dz);
-    if (l <= by * 1.1) return null;
-    out[k] = out[k]! + (dx / l) * by;
-    out[k + 1] = out[k + 1]! + (dz / l) * by;
-  }
-  return out;
-};
-
-const drawRoads = (ctx: Ctx, roads: readonly RoadLine[], markings: boolean) => {
+/** No lane markings: the data cuts roads into short pieces, so lines kept stopping and starting. */
+const drawRoads = (ctx: Ctx, roads: readonly RoadLine[]) => {
   const flat = roads.filter((r) => !r.deck && r.pts.length >= 4);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -53,32 +38,6 @@ const drawRoads = (ctx: Ctx, roads: readonly RoadLine[], markings: boolean) => {
   };
   for (const cls of ROAD_ORDER) for (const r of flat) if (r.cls === cls && EDGE[cls] > 0) stroke(r, r.width + 2 * EDGE[cls], EDGE_COLOR[cls]);
   for (const cls of ROAD_ORDER) for (const r of flat) if (r.cls === cls) stroke(r, r.width, ROAD_COLOR[cls]);
-  if (!markings) return;
-  ctx.lineCap = 'butt';
-  for (const r of flat) {
-    if (r.cls === 'lane' || r.cls === 'path') continue;
-    const line = trimLine(r.pts, 90);
-    if (!line) continue;
-    const mark = (width: number, color: string, dash: number[], shift: number) => {
-      ctx.beginPath();
-      if (shift === 0) trace(ctx, line);
-      else for (let i = 0; i + 3 < line.length; i += 2) {
-        const dx = line[i + 2]! - line[i]!, dz = line[i + 3]! - line[i + 1]!;
-        const l = Math.hypot(dx, dz) || 1;
-        const sx = (-dz / l) * shift, sz = (dx / l) * shift;
-        ctx.moveTo(line[i]! + sx, line[i + 1]! + sz);
-        ctx.lineTo(line[i + 2]! + sx, line[i + 3]! + sz);
-      }
-      ctx.setLineDash(dash);
-      ctx.lineWidth = width;
-      ctx.strokeStyle = color;
-      ctx.stroke();
-    };
-    if (r.cls === 'minor') { mark(5, '#c9b060', [40, 50], 0); continue; }
-    mark(6, r.cls === 'highway' ? '#e4e0d0' : '#d9b850', r.cls === 'highway' ? [50, 70] : [], 0);
-    if (r.width >= 12) for (const side of [-1, 1]) mark(5, '#d8d6ca', [40, 60], side * r.width * 2.5);
-  }
-  ctx.setLineDash([]);
 };
 
 /** Breaks up flat colour: broad dry and lush patches plus fine grain, continuous across tiles. */
@@ -138,7 +97,7 @@ export const paintGround = (job: GroundJob, size: number): Uint8Array<ArrayBuffe
     ctx.fillStyle = AREA_COLOR[kind];
     ctx.fill('evenodd');
   }
-  drawRoads(ctx, [...job.roads, ...job.nearby], size > 512);
+  drawRoads(ctx, [...job.roads, ...job.nearby]);
   const { data } = ctx.getImageData(0, 0, size, size);
   weather(data, size, job.ix, job.iz);
   return new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength);

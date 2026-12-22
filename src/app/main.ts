@@ -31,17 +31,18 @@ const start = async () => {
   addEventListener('resize', fit);
   fit();
 
-  const readInput = freeze ? () => toInput(new Set()) : listenForInput((action) => {
+  const input = freeze ? { read: () => toInput(new Set()), lookingDown: () => false } : listenForInput((action) => {
     if (action === 'map') return view.toggleMap();
     camera = camera === 'chase' ? 'cockpit' : 'chase';
     view.setCamera(camera);
   });
-  const advance = createLoop(createSim(world, seed), readInput);
+  const advance = createLoop(createSim(world, seed), input.read);
   await view.ready();
   byId('loading').hidden = true;
 
   let last = performance.now();
   const draw = (now: number) => {
+    view.setLookDown(input.lookingDown());
     view.render(advance(freeze ? 0 : (now - last) / 1000));
     last = now;
     page.dataset.stats = JSON.stringify(view.stats());

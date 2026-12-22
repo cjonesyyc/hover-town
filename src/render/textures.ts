@@ -141,10 +141,9 @@ const PAINT: Record<LayerName, Paint> = {
       for (let x = (y / 4) % 2 ? 5 : 0; x < SIZE; x += 9) p.rect(x, y, 1, 4, [122, 114, 110]);
     }
   },
+  // Bare on purpose: no lane or edge lines anywhere.
   asphalt: (p) => {
     p.fill([92, 93, 96], 0.12);
-    p.rect(0, 0, 4, SIZE, [172, 168, 156], 0.08).rect(60, 0, 4, SIZE, [172, 168, 156], 0.08);
-    p.rect(31, 0, 2, 40, [214, 178, 74], 0.08);
   },
   plain: (p) => { p.fill([182, 176, 162], 0.1).rect(0, 0, SIZE, 1, [150, 144, 132]).rect(0, 0, 1, SIZE, [150, 144, 132]); },
   // Quarter sections and suburbs beyond the map, 10 m to a pixel.

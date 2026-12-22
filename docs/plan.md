@@ -44,17 +44,21 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 - Later: hitting a bridge side at 20 m/s costs about 54 damage, maybe harsh; the camera can swing to the side under bridges; Safari, Firefox, gamepads and slower laptops are untested
 
 - After the first flight: shimmer fixed (`tests/e2e/shimmer.ts` guards it), Rockies removed because the haze would hide them, Bankers Hall and Telus Sky given their own look, distant tower silhouettes removed
-- Later (main): `World.skyline` and `skyline.json` (1 MB before compression) are no longer drawn; remove them with the F4 contract change
 - Gate passed 2026-12-22: "the flying feels great"
 
 **Gate – you play it.** Is ten minutes of flying fun with no missions? Do you recognize the city? Tune until yes. Do not start M3 before that.
 
 ## M3 – Living city and first mission
-- [ ] **G3** Traffic on the road graph, near the player only. *Check:* 300 cars within the sim budget
-- [ ] **F4** (main) Contract: define the `people` state codes
-- [ ] **G4** Mission framework, director and medevac. *Check:* a scripted pilot wins one and loses one
-- [ ] **R6** Cars, people, mission markers, dispatcher text, radar
-- [ ] **V2** Medevac played start to finish in the browser
+- [x] **G3** Traffic on the road graph, near the player only. *Check:* 300 cars within the sim budget
+- [x] **F4** (main) Contract: `Person` states, car and person slots, `MissionStage`, `update` radio lines; `World.skyline` removed
+- [x] **G4** Mission framework, director and medevac. *Check:* a scripted pilot wins one and loses one
+- [x] **R6** Cars, people, mission markers, dispatcher text, radar
+- [x] **R11** After R6 (user request): seeing below while descending. The chase camera rises and tilts down when descending or low and slow; plus a key to look straight down in both cameras. *Check:* the landing spot stays in view through a normal descent, no jumps, and level flight looks as before
+- [x] **V2** Medevac played start to finish in the browser
+
+- Done from user notes: no lane markings on any road or bridge; radar and map drawn at screen resolution so icons glide; call lines say what is wrong first, then the joke
+- Later (world-data): buildings standing on 9 Avenue (x 438 to 592) and near (-1538,-269); traffic avoids those lanes until the map is corrected
+- Later (gameplay): about 7 km of highway lanes that run off the map get no cars; the delivered patient cheers until out of range; `World.treesNear` so patients never lie under a tree
 
 ## M4 – Full loop
 - [ ] **F5** (main) Contract: shop commands (buy, repair, refuel) on `Sim`, and saveable random state

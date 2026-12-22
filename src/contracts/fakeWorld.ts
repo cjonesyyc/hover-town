@@ -183,7 +183,6 @@ export const createFakeWorld = (): World => {
       { key: 'hospital', name: 'Test Hospital', kind: 'hospital', pos: place(250, 350), radius: 12 },
       { key: 'hill', name: 'Test Hill', kind: 'landmark', pos: place(HILL.x, HILL.z), radius: 90 },
     ],
-    skyline: placed.filter(({ b }) => b.parts.some((p) => p.top - b.base > 300)),
     tiles: tiles.map(({ ix, iz }) => ({ ix, iz })),
     loadTile: (ix, iz) => {
       const tile = tiles.find((t) => t.ix === ix && t.iz === iz);

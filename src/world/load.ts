@@ -44,10 +44,9 @@ export const loadWorld = async (read: Read): Promise<LoadedWorld> => {
   const json = async <T>(name: string, hash?: string): Promise<T> => JSON.parse(new TextDecoder().decode(await read(name, hash))) as T;
   const manifest = await json<Manifest>('manifest.json');
   const { files } = manifest;
-  const [heightBytes, surfaceBytes, graph, places, skyline, tiles] = await Promise.all([
+  const [heightBytes, surfaceBytes, graph, places, tiles] = await Promise.all([
     read('height.bin', files['height.bin']), read('surface.bin', files['surface.bin']),
     json<RoadGraph>('graph.json', files['graph.json']), json<Place[]>('places.json', files['places.json']),
-    json<PlacedBuilding[]>('skyline.json', files['skyline.json']),
     Promise.all(manifest.tiles.map(({ ix, iz, hash }) => json<TileData>(`tiles/${ix}_${iz}.json`, hash))),
   ]);
   const heightView = new DataView(heightBytes);
@@ -82,7 +81,7 @@ export const loadWorld = async (read: Read): Promise<LoadedWorld> => {
   }
 
   return {
-    manifest, tileData, buildings, bounds: manifest.bounds, graph, places, skyline,
+    manifest, tileData, buildings, bounds: manifest.bounds, graph, places,
     tiles: manifest.tiles.map(({ ix, iz }) => ({ ix, iz })),
     loadTile: (ix, iz) => {
       const t = tileData.get(`${ix}_${iz}`);

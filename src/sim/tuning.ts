@@ -17,11 +17,13 @@ export interface HeliModel {
   climbSpeed: number;
   /** m/s with Shift held, away from the ground. */
   descendSpeed: number;
+  /** Passengers it can carry. */
+  seats: number;
 }
 
 /** The starter helicopter. */
 export const MAGPIE: HeliModel = {
-  name: 'magpie', topSpeed: 60, reverseSpeed: 20, strafeSpeed: 18, climbSpeed: 12, descendSpeed: 8,
+  name: 'magpie', topSpeed: 60, reverseSpeed: 20, strafeSpeed: 18, climbSpeed: 12, descendSpeed: 8, seats: 2,
 };
 
 export const FLIGHT = {
@@ -278,4 +280,225 @@ export const ROTOR = {
 export const START = {
   /** m above the base pad at the start. */
   height: 30,
+} as const;
+
+export const ROAD = {
+  /** m. Road width by class, as in the tile files; the graph does not carry it. */
+  width: { highway: 14, major: 12, minor: 9, lane: 5, path: 4 },
+  /** m from the middle of the road to the middle of the lane. */
+  laneOffset: { highway: 3.5, major: 3, minor: 2.2, lane: 1.1, path: 0 },
+  /** Share of the traffic each class attracts. Higher on big roads keeps back lanes quiet. */
+  busy: { highway: 1, major: 1, minor: 0.35, lane: 0.05, path: 0 },
+  /** m. Road pieces shorter than this are crossed in one curve as part of the junction: a car waiting on one would block others. */
+  tiny: 13,
+  /** m that cars stop short of the edge of the crossing road. */
+  setback: 2,
+  /** m. Turning circle there is always room for where a road bends. */
+  tightest: 4,
+  /** rad. Sharpest turn drivers take at a junction. */
+  sharpest: 2.3,
+  /** m. Half the width of a car, for fitting past walls. */
+  bodyHalf: 0.9,
+  /** m above the road. What is higher up is overhead; a skywalk or a bridge is no obstacle. */
+  headroom: 1.8,
+  /** m above the road. Lower things are driven over. */
+  kerb: 0.5,
+  /** m. A bridge surface up to this much above a road that overlaps it is the same road; higher it is a wall. */
+  cover: 1.2,
+  /** Shares of the lane offset tried to get past a wall. The smallest still leaves room for a car the other way. */
+  squeeze: [0.8, 0.6, 0.5],
+  /** m. Oncoming lanes closer together than this cannot both be used. */
+  meeting: 2.4,
+  /** m from a waiting car to the way of others through the junction. */
+  waiting: 2.2,
+  /** m. Furthest a car stops before the end of its road for that. */
+  furthestBack: 15,
+  /** m around a junction in which buildings may cut off a turn. */
+  corner: 14,
+  /** m. The same where a road just continues, or ends. */
+  setbackPlain: 1.5,
+  /** m between the points at which cars and walkers may appear. */
+  spotEvery: 20,
+  /** m/s². Sideways push drivers accept. Lower makes them crawl round corners. */
+  cornering: 3,
+  /** m/s. Slowest corner. */
+  crawl: 2.5,
+} as const;
+
+export const TRAFFIC = {
+  /** Most cars at once. */
+  most: 300,
+  /** Cars per busy-weighted metre of road in reach. Higher feels like rush hour; `most` is the cap downtown. */
+  density: 1 / 45,
+  /** m from the player, seen from above. New cars appear between these two; at the nearer one a car is about 2 pixels. */
+  appearNear: 420,
+  appearFar: 640,
+  /** m. Cars further away than this are taken out. */
+  vanish: 700,
+  /** Places tried for new cars per step. Enough to keep up with full speed. */
+  tries: 8,
+  /** 0…1. How strongly new cars favour the side the player flies towards, at top speed. */
+  ahead: 0.8,
+  /** m. Bumper to bumper. */
+  length: 4.6,
+  /** m left to the car in front when standing. */
+  gap: 2,
+  /** m/s². */
+  accel: 2.5,
+  /** m/s². Planned braking. */
+  brake: 3.5,
+  /** m/s². Hardest braking, for a helicopter dropping out of the sky. */
+  brakeHard: 9,
+  /** Each driver keeps to this share of the speed limit, from slow to fast. */
+  slowest: 0.8,
+  fastest: 1.1,
+  /** s waiting at a junction before others must let this car go first. */
+  patience: 3,
+  /** s waiting before a driver tries another way. */
+  reroute: 8,
+  /** s standing still before a car may be taken out, if it is far enough away. */
+  giveUp: 45,
+  /** m between two paths through a junction below which cars take turns. */
+  crossing: 2.6,
+  /** m between the middles of two cars side by side below which one waits. */
+  width: 1.9,
+  /** Steps between a driver's looks at crossing cars. */
+  glance: 3,
+  /** s standing before a driver squeezes past another car in the way, so nobody waits for ever. */
+  pushAfter: 10,
+  /** m ahead on the road that drivers steer for, and s of driving on top. Longer cuts corners, shorter wobbles. */
+  aim: 2.5,
+  aimTime: 0.25,
+  /** m. Tightest circle a car can drive. */
+  circle: 4,
+  /** m per metre driven when a car is raised onto a bridge that overlaps its road. */
+  climb: 0.25,
+
+  /** m around the middle of the helicopter that cars will not enter. */
+  heliRoom: 5,
+  /** m around the people of a call. Small enough to pass somebody lying beside the road. */
+  personRoom: 2,
+  /** m between the skids and the road below which cars stop. Higher makes low flight stop the city. */
+  heliLow: 6,
+  /** m ahead that drivers look for it. */
+  look: 45,
+} as const;
+
+export const WALKERS = {
+  /** Most ordinary people at once. */
+  most: 40,
+  /** People per metre of street in reach. */
+  density: 1 / 250,
+  /** m from the player in a straight line. A person is about 2 pixels tall at the nearer one. */
+  appearNear: 170,
+  appearFar: 260,
+  vanish: 290,
+  /** Places tried per step. */
+  tries: 2,
+  /** m from the road's edge to where people walk. */
+  verge: 1.6,
+  /** m/s. */
+  walk: 1.4,
+  run: 4,
+  /** s between looks for a wall or water ahead. */
+  lookEvery: 0.5,
+  /** m. They stop and cheer at a helicopter this close… */
+  cheer: 45,
+  /** m. …run from one this close… */
+  scare: 14,
+  /** m above them. …unless it is higher than this. */
+  low: 25,
+} as const;
+
+export const CALLS = {
+  /** s from the start to the first call: time to take off and look around. */
+  first: 20,
+  /** s from the end of a call to the next. */
+  pauseShortest: 20,
+  pauseLongest: 40,
+  /** Calls at the same time. */
+  most: 1,
+  /** Places kept for the people of calls, on top of the ordinary ones. */
+  slots: 8,
+  /** s a finished call stays on the panel. */
+  linger: 6,
+  /** m from the player at which people left behind by a call are taken away. */
+  forget: 300,
+  /** Places tried per step while looking for a spot for a call. */
+  tries: 4,
+  /** Time bonus: paid on top for a call finished instantly, as a share of the reward. */
+  bonus: 0.5,
+  /** $. Pay is rounded to this. */
+  round: 10,
+} as const;
+
+export const SITE = {
+  /** m inside the edge of the world. */
+  edge: 80,
+  /** m kept free around the middle of a landing spot. The rotor looks about 5 m long. */
+  clear: 8,
+  /** rad. Steepest landing spot; the skids hold to 10 degrees. */
+  slope: 6 * deg,
+  /** m from the patient to a landing spot. */
+  nearest: 6,
+  furthest: 20,
+  /** Directions and distances tried around the patient. */
+  directions: 12,
+  rings: 3,
+  /** Landing spots needed, out of directions × rings. Higher gives more forgiving places. */
+  needed: 4,
+  /** m kept between people and walls. */
+  wall: 1.5,
+} as const;
+
+export const MEDEVAC = {
+  /** $ */
+  pay: 800,
+  /** m. Landing this close to the patient counts. */
+  radius: 25,
+  /** m between the patient's height and the skids, so a roof next door does not count. */
+  level: 5,
+  /** m from the player to the patient: the first call, and later ones. */
+  firstNear: 500,
+  firstFar: 1500,
+  near: 700,
+  far: 3500,
+  /** m kept to the hospital, so there is always a flight. */
+  hospital: 1200,
+  /** s allowed for take-off, two landings, boarding and unloading. */
+  overhead: 130,
+  /** m/s in a straight line that the rest of the time limit allows. Higher is stricter. Relaxed cruising is 40. */
+  pace: 28,
+  /** s extra when the fuel will not last and base has to come first. */
+  refuel: 30,
+  /** 0…1 of the tank kept as a margin when judging that. */
+  reserve: 0.15,
+  /** m of flying that counts as difficulty 1, and the limits. */
+  usual: 7000,
+  easiest: 0.7,
+  hardest: 1.6,
+  /** s of the patient's health lost per point of damage while aboard. A 10 m/s bump costs 36 s. */
+  jolt: 1.5,
+  /** s between complaints about it. */
+  complain: 12,
+  /** m/s. The patient limps with help. Slower makes landing close worth more. */
+  limp: 2.5,
+  /** m/s. Back to safety when the helicopter leaves early. */
+  back: 4,
+  /** m from the middle of the helicopter where people climb in. */
+  door: 2.8,
+  /** s to climb in. */
+  climbIn: 2,
+  /** s to help the patient out at the hospital. */
+  unload: 3,
+  /** m the patient walks away from the helicopter there. */
+  walkOff: 7,
+  /** m/s. How fast: about 5 s of walking to watch. */
+  stroll: 1.5,
+  /** m/s. Slower than this counts as still. */
+  still: 0.5,
+  /** s off the ground before people decide it is leaving. */
+  leaving: 0.3,
+  /** m. Landing this close, but too far to count, gets a hint. */
+  almost: 80,
 } as const;

@@ -4,7 +4,7 @@ export type Action = 'camera' | 'map';
 type Pad = Pick<Gamepad, 'axes' | 'buttons'>;
 
 const DEAD_ZONE = 0.15;
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyM', 'KeyC', 'Tab', 'Space', 'ShiftLeft', 'ShiftRight']);
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyM', 'KeyV', 'KeyC', 'Tab', 'Space', 'ShiftLeft', 'ShiftRight']);
 
 /** Combines held keys and an optional gamepad (left stick: turn/pitch, right stick: strafe/lift). */
 export const toInput = (keys: ReadonlySet<string>, pad?: Pad | null): Input => {
@@ -23,7 +23,7 @@ export const toInput = (keys: ReadonlySet<string>, pad?: Pad | null): Input => {
   };
 };
 
-export const listenForInput = (onAction: (action: Action) => void): (() => Input) => {
+export const listenForInput = (onAction: (action: Action) => void): { read: () => Input; lookingDown: () => boolean } => {
   const keys = new Set<string>();
   addEventListener('keydown', (e) => {
     if (e.key === 'Meta') keys.clear();
@@ -41,5 +41,10 @@ export const listenForInput = (onAction: (action: Action) => void): (() => Input
   });
   // Otherwise a key held while switching windows stays stuck.
   addEventListener('blur', () => keys.clear());
-  return () => toInput(keys, navigator.getGamepads().find((p) => p?.mapping === 'standard'));
+  const pad = () => navigator.getGamepads().find((p) => p?.mapping === 'standard');
+  return {
+    read: () => toInput(keys, pad()),
+    // On a gamepad: press the right stick.
+    lookingDown: () => keys.has('KeyV') || !!pad()?.buttons[11]?.pressed,
+  };
 };

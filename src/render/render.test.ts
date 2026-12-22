@@ -8,7 +8,6 @@ import { buildTile } from './mesh/build.ts';
 import { addBuilding } from './mesh/buildings.ts';
 import { addDeck } from './mesh/decks.ts';
 import { layerIndex } from './mesh/layers.ts';
-import { trimLine } from './mesh/paint.ts';
 import { inside, offsetRing, orientedBox } from './mesh/rings.ts';
 import { CELL, CELLS, GRID, gridHeight, terrainIndex } from './mesh/terrain.ts';
 import { MeshWriter, type MeshData } from './mesh/writer.ts';
@@ -87,10 +86,6 @@ describe('tiles', () => {
     const { box } = out.finish()!;
     expect(box[4]).toBeCloseTo(Math.max(...road.deck!) / 10 + 1.12);
     expect(box[3]! - box[0]!).toBeCloseTo(road.width);
-  });
-  it('trims markings at junctions but not at the tile border', () => {
-    expect(trimLine([0, 100, 1000, 100], 90)).toEqual([0, 100, 910, 100]);
-    expect(trimLine([200, 100, 300, 100], 90)).toBeNull();
   });
   it('brings in roads that reach over the border', () => {
     const tile = { ix: 0, iz: 0, buildings: [], areas: [], trees: [], roads: [

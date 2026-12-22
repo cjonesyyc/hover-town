@@ -18,6 +18,8 @@ export interface View {
   resize(width: number, height: number): void;
   /** Ignored while a fixed camera is set. */
   setCamera(mode: CameraMode): void;
+  /** True while the look-down key is held: show what is straight below, in either camera. Called every frame. */
+  setLookDown(on: boolean): void;
   toggleMap(): void;
   stats(): { drawCalls: number; triangles: number };
   dispose(): void;

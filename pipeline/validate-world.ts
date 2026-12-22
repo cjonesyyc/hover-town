@@ -1,4 +1,4 @@
-// Checks for the W3 and W4 files: roads, graph, decks, trees, places, skyline and manifest.
+// Checks for the W3 and W4 files: roads, graph, decks, trees, places and manifest.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -8,7 +8,7 @@ import { DECK_THICKNESS, Surface, type DeckSpan, type Manifest, type Place, type
 import { area, boxOf, inPolygon, inRing, ringDistance, type Polygon } from './lib/geo.ts';
 import { Grid } from './lib/spatial.ts';
 import { loadPlus15Rows, nearMap, polygonsOf } from './sources.ts';
-import { hashOf, skylineOf, WORLD_FILES } from './manifest.ts';
+import { hashOf, WORLD_FILES } from './manifest.ts';
 import { MAX_TREES } from './land.ts';
 import { TUBE_HEIGHT } from './peace.ts';
 import { BASE_MARGIN, MAX_SLOPE, PAD_MARGIN, VIEW_HEIGHT, VIEW_REACH, viewBlocked, worldRings } from './places.ts';
@@ -172,8 +172,8 @@ export const checkRoadsAndPlaces = async (
   dir: string, tiles: readonly TileData[], heights: Uint16Array, surface: Uint8Array, check: Check,
 ) => {
   const read = async <T>(name: string) => JSON.parse(await readFile(join(dir, name), 'utf8')) as T;
-  const [graph, places, skyline, manifest] = await Promise.all(
-    [read<RoadGraph>('graph.json'), read<Place[]>('places.json'), read<PlacedBuilding[]>('skyline.json'), read<Manifest>('manifest.json')]);
+  const [graph, places, manifest] = await Promise.all(
+    [read<RoadGraph>('graph.json'), read<Place[]>('places.json'), read<Manifest>('manifest.json')]);
   const heightAt = heightSampler(heights);
   const surfaceAt = (x: number, z: number) =>
     surface[Math.round((z - WORLD_BOUNDS.minZ) / 10) * GRID_W + Math.round((x - WORLD_BOUNDS.minX) / 10)];
@@ -294,8 +294,7 @@ export const checkRoadsAndPlaces = async (
   checkCalgaryTower(buildings, places, check);
   checkPeaceTube(tiles, check);
 
-  // Skyline and manifest.
-  check(JSON.stringify(skyline) === JSON.stringify(skylineOf(tiles)), `skyline.json holds the ${skyline.length} buildings over 30 m`);
+  // Manifest.
   let stale = 0, bytes = 0;
   const names = [...tiles.map((t) => `tiles/${t.ix}_${t.iz}.json`), ...WORLD_FILES, 'manifest.json'];
   const hashes = new Map(manifest.tiles.map((t) => [`tiles/${t.ix}_${t.iz}.json`, t.hash]));

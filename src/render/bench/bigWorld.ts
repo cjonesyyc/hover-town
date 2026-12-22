@@ -89,13 +89,11 @@ export const createBigWorld = (): World => {
     }
     return found;
   };
-  const placed: PlacedBuilding[] = [...tiles.values()].flatMap((t) => t.buildings.map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));
   return {
     bounds: WORLD_BOUNDS,
     graph: { nodes: [], edges: [] },
     places: [{ key: 'base', name: 'Base', kind: 'base', pos: { x: 0, y: heightAt(0, 400), z: 400 }, radius: 15 }],
     tiles: [...tiles.values()].map(({ ix, iz }) => ({ ix, iz })),
-    skyline: placed.filter(({ b }) => b.parts.some((p) => p.top - b.base > 300)),
     loadTile: (ix, iz) => {
       const t = tiles.get(`${ix}_${iz}`);
       return t ? Promise.resolve(t) : Promise.reject(new Error(`No tile ${ix}_${iz}`));

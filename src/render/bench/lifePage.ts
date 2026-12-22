@@ -1,0 +1,170 @@
+// Made-up traffic, people and calls on the real map, in the real view. See life.ts for how it is run.
+import { arrived, IDLE, steer, type Goal } from '../../../tests/e2e/pilot.ts';
+import { createSim } from '../../sim/index.ts';
+import type { GameEvent, Heli, Mission, Snapshot } from '../../contracts/index.ts';
+import type { CameraMode, FixedCamera } from '../../contracts/view.ts';
+import { loadWorld } from '../../world/load.ts';
+import { pixelScale } from '../retro.ts';
+import { createGameView } from '../view.ts';
+import { madeUpCars, madeUpPeople, type Crowd } from './madeUp.ts';
+
+export interface Setup {
+  /** Fixed camera, or the helicopter's own. */
+  cam?: FixedCamera;
+  follow?: CameraMode;
+  heli: { x: number; /** Metres above the ground. */ up: number; /** World height instead of `up`. */ y?: number; z: number; heading: number };
+  cars: number;
+  /** Metres round the helicopter where cars start. */
+  reach?: number;
+  crowd?: { x: number; z: number; list: Crowd };
+  /** `target` gets the ground height unless `y` is given. */
+  mission?: Partial<Omit<Mission, 'target'>> & { x: number; z: number; y?: number };
+  events?: GameEvent[];
+  map?: boolean;
+  /** The look-down key is held. */
+  down?: boolean;
+  /** m/s downwards, all the time. */
+  sink?: number;
+  wrecked?: boolean;
+}
+
+const world = await loadWorld(async (name) => (await fetch(new URL(name, new URL('/world/', location.href)))).arrayBuffer());
+const frame = () => new Promise<number>(requestAnimationFrame);
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+const share = (list: number[], p: number) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))] ?? 0;
+
+const start = async (s: Setup) => {
+  const cam = s.cam;
+  const view = createGameView(canvas, document.getElementById('hud')!, world, cam);
+  view.setCamera(s.follow ?? 'chase');
+  view.resize(innerWidth, innerHeight);
+  const { x, z, heading } = s.heli;
+  const pos = { x, y: s.heli.y ?? world.heightAt(x, z) + s.heli.up + 1.5, z };
+  const heli: Heli = { pos, vel: { x: 0, y: -(s.sink ?? 0), z: 0 }, heading, pitch: 0, roll: 0, rotor: 0.6, fuel: 0.7, damage: 0, water: 0, passengers: 0, grounded: s.heli.up < 0.1, wrecked: s.wrecked ?? false, model: 'magpie' };
+  const cars = madeUpCars(world, cam ? cam.lookAt : pos, s.cars, s.reach ?? 450);
+  const people = s.crowd ? madeUpPeople(world, s.crowd, s.crowd.list) : () => new Float32Array();
+  let mission: Mission | null = null;
+  if (s.mission) {
+    const { x: mx, z: mz, y, ...rest } = s.mission;
+    mission = { id: 1, type: 'medevac', stage: 'reach', radius: 25, place: 'Beltline', timeLeft: 95, timeLimit: 180, reward: 860, status: 'active', progress: 0, ...rest, target: { x: mx, y: y ?? world.heightAt(mx, mz), z: mz } };
+  }
+  let tick = 600;
+  const step = (events: readonly GameEvent[] = []): Snapshot => {
+    tick++;
+    pos.y -= (s.sink ?? 0) / 60;
+    if (mission) mission = { ...mission, timeLeft: Math.max(0, mission.timeLeft - 1 / 60) };
+    return { tick, heli: { ...heli, pos: { ...heli.pos } }, missions: mission ? [mission] : [], money: 1240, reputation: 0, wind: { x: 0, y: 0, z: 0 }, cars: cars(1 / 60), people: people(tick / 60), fires: [], events };
+  };
+  let prev = step(), curr = step();
+  await view.ready();
+  if (s.map) view.toggleMap();
+  view.setLookDown(s.down ?? false);
+  const next = (events: readonly GameEvent[] = []) => { prev = curr; curr = step(events); view.render({ prev, curr, alpha: 1, events }); };
+  next(s.events);
+  return {
+    run: async (frames: number) => { for (let i = 0; i < frames; i++) { await frame(); next(); } return view.stats(); },
+    setMission: (change: Partial<Mission>) => { mission = mission && { ...mission, ...change }; },
+    tell: (events: GameEvent[]) => next(events),
+    /** Time spent in the view's own code per frame while the helicopter flies on, in milliseconds. */
+    time: async (frames: number, speed: number) => {
+      const cpu: number[] = [];
+      let calls = 0, triangles = 0;
+      for (let i = 0; i < frames; i++) {
+        await frame();
+        heli.pos.x += Math.sin(heading) * speed / 60; heli.pos.z -= Math.cos(heading) * speed / 60;
+        prev = curr; curr = step();
+        const t = performance.now();
+        view.render({ prev, curr, alpha: 1, events: [] });
+        cpu.push(performance.now() - t);
+        const n = view.stats();
+        calls = Math.max(calls, n.drawCalls); triangles = Math.max(triangles, n.triangles);
+      }
+      return { median: share(cpu, 0.5), p99: share(cpu, 0.99), max: share(cpu, 1), over8: cpu.filter((v) => v > 8).length, calls, triangles };
+    },
+    /** Share of picture pixels a frame that jump and come straight back, as in tests/e2e/shimmer.ts, while the camera glides. */
+    shimmer: async (move: [number, number, number], frames = 60) => {
+      const scale = pixelScale(canvas.height), w = Math.floor(canvas.width / scale), h = Math.floor(canvas.height / scale);
+      const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
+      ctx.imageSmoothingEnabled = false;
+      const seen: Uint8ClampedArray[] = [];
+      let jumps = 0;
+      const light = (d: Uint8ClampedArray, k: number) => 0.3 * d[k]! + 0.59 * d[k + 1]! + 0.11 * d[k + 2]!;
+      for (let i = 0; i < frames; i++) {
+        for (const p of [cam!.pos, cam!.lookAt]) { p.x += move[0]; p.y += move[1]; p.z += move[2]; }
+        await frame();
+        next();
+        ctx.drawImage(canvas, 0, 0, w * scale, h * scale, 0, 0, w, h);
+        seen.push(ctx.getImageData(0, 0, w, h).data);
+        const [a, b, c] = seen.slice(-3);
+        if (!a || !b || !c) continue;
+        for (let k = 0; k < w * h * 4; k += 4) {
+          const m = light(b, k), back = m - light(a, k), on = m - light(c, k);
+          if (back * on > 0 && Math.min(Math.abs(back), Math.abs(on)) > 16) jumps++;
+        }
+        seen.splice(0, seen.length - 2);
+      }
+      return jumps / (w * h * (frames - 2));
+    },
+  };
+};
+/** The real sim with a simple pilot, flying without drawing until something is worth a picture. */
+const play = async (follow: CameraMode, seed: number) => {
+  const view = createGameView(canvas, document.getElementById('hud')!, world);
+  view.setCamera(follow);
+  view.resize(innerWidth, innerHeight);
+  const sim = createSim(world, seed);
+  let last = sim.step(IDLE), prev = last;
+  const log: string[] = [];
+  let heard: GameEvent[] = [];
+  const step = (goal: Goal | null) => {
+    prev = last;
+    last = sim.step(goal ? steer(last.heli, goal) : IDLE);
+    heard.push(...last.events);
+    for (const e of last.events) if ('text' in e) log.push(`${Math.round(last.tick / 60)}s ${e.t}: ${e.text}`);
+  };
+  await view.ready();
+  const show = () => { view.render({ prev, curr: last, alpha: 1, events: heard }); heard = []; };
+  const call = () => last.missions[0];
+  /** A clear place to land near the target. */
+  const spot = (): Goal => {
+    const { target: t, stage } = call()!;
+    if (stage === 'deliver') return { x: t.x, z: t.z, y: t.y + 45 };
+    for (const r of [11, 15, 19]) for (let k = 0; k < 12; k++) {
+      const x = t.x + Math.sin(k / 1.91) * r, z = t.z - Math.cos(k / 1.91) * r;
+      if (world.buildingsNear(x, z, 9).length === 0 && world.surfaceAt(x, z) !== 1 && Math.abs(world.heightAt(x, z) - t.y) < 1.5) return { x, z, y: t.y + 45 };
+    }
+    return { x: t.x + 10, z: t.z, y: t.y + 45 };
+  };
+  return {
+    log,
+    state: () => ({ stage: call()?.stage, status: call()?.status, left: call()?.timeLeft, cars: last.cars.filter((v, i) => i % 4 === 0 && v === v).length, people: last.people.filter((v, i) => i % 4 === 0 && v === v).length, heli: last.heli.pos, damage: last.heli.damage, money: last.money }),
+    /** Waits, or flies to within `near` metres of the target, high above the towers; or lands there. Then draws `frames` frames. */
+    go: async (what: 'wait' | 'near' | 'over' | 'land', until: string, frames: number, near = 200) => {
+      const done = () => {
+        const m = call();
+        if (until === 'call') return !!m;
+        if (until === 'near') return !!m && Math.hypot(m.target.x - last.heli.pos.x, m.target.z - last.heli.pos.z) < near;
+        if (until === 'over') return !!m && Math.hypot(m.target.x - last.heli.pos.x, m.target.z - last.heli.pos.z) < 22 && last.heli.pos.y < m.target.y + 50;
+        if (until === 'half') return !!m && m.progress > 0.5;
+        return !!m && (m.stage === until || m.status === until);
+      };
+      const goal = what === 'wait' ? null : spot();
+      for (let i = 0; i < 60 * 240 && !done(); i++) {
+        if (goal && what !== 'land') { const far = Math.hypot(goal.x - last.heli.pos.x, goal.z - last.heli.pos.z); step({ ...goal, y: far > 90 ? 290 : goal.y, speed: 55 }); }
+        else step(goal && { ...goal, land: true, crab: true });
+        if (goal && what === 'over' && arrived(last.heli, goal)) break;
+        // The radio still hears everything; only pictures are skipped.
+        if (i % 600 === 0) await new Promise((r) => setTimeout(r));
+      }
+      for (let i = 0; i < frames; i++) { await frame(); step(what === 'near' && goal ? { ...goal, y: 290, speed: 55 } : what === 'over' ? goal : null); show(); }
+      return done();
+    },
+    toggleCamera: (m: CameraMode) => view.setCamera(m),
+    toggleMap: () => view.toggleMap(),
+    settle: async (n: number) => { for (let i = 0; i < n; i++) { await frame(); step(null); show(); } return view.stats(); },
+  };
+};
+export type Play = Awaited<ReturnType<typeof play>>;
+export type Life = Awaited<ReturnType<typeof start>>;
+Object.assign(globalThis, { start, play });
+document.documentElement.dataset.state = 'ready';

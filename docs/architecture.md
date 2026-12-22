@@ -38,7 +38,6 @@ Unit tests sit beside the code they test. Because folders do not overlap, agents
 | `surface.bin` | Uint8, same grid: 0 ground, 1 water, 2 grass, 3 paved, 4 rail |
 | `tiles/<ix>_<iz>.json` | `TileData` |
 | `graph.json` | `RoadGraph` |
-| `skyline.json` | `PlacedBuilding[]`: buildings over 30 m |
 | `places.json` | landmarks, hospital pads, base, communities |
 
 A building belongs to the tile holding its centroid. Meshes are built in a web worker from outlines; collision uses the same outlines, so what you see is what you hit.
@@ -53,7 +52,7 @@ The code is the reference: read `src/contracts/types.ts` (world and sim), `view.
 - The app imports `createSim` from `src/sim/index.ts` and `createView` from `src/render/index.ts`.
 - Bridges are `deck` heights on road lines and graph edges. `heightAt` and `surfaceAt` ignore them; `decksNear` returns them as solid spans. You can land on them and fly under them, not through them. Piers are placed by `addPiers` at load and come back from `buildingsNear` with negative IDs.
 - All tile files load before the sim starts (a few MB compressed), so `buildingsNear` can answer at once. "Streaming" in R4 means building and dropping meshes, not downloading.
-- `skyline` holds every building over 30 m. Headings stay in 0…2π; blend them with `mixHeading`.
+- Cars and people sit in fixed slots of flat arrays, so views can blend them by index; the slot rules are in `Snapshot`. Headings stay in 0…2π; blend them with `mixHeading`.
 
 ## Fake world
 `src/contracts/fakeWorld.ts` is a 1 × 1 km city around the origin: a hill, a river with one bridge, a rail line, 40 buildings and a road grid. Renderer and gameplay build against it, so neither waits for the pipeline. Open it with `?world=fake`. All scenes are listed in `src/app/scenes.ts`: `fake…` for this city, the rest for Calgary.

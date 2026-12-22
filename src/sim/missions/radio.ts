@@ -1,0 +1,32 @@
+/** Radio lines: plain ASCII and under 60 characters with the longest place name (24). Warm, slightly absurd, never mean. A call says what is wrong first, then the joke. */
+export const MEDEVAC_LINES = {
+  call: [
+    (place: string) => `${place}: hurt ankle. Blame a garden gnome.`,
+    (place: string) => `${place}: hurt back. The lawn chair folded.`,
+    (place: string) => `${place}: pulled muscle. Extreme yoga.`,
+    (place: string) => `${place}: hurt knee. The scooter won.`,
+    (place: string) => `${place}: sprained wrist. Pancake flip.`,
+    (place: string) => `${place}: twisted ankle. Raced a goose.`,
+    (place: string) => `${place}: sore foot. Juggled soup cans.`,
+  ],
+  boarding: ['Hold still, we are hobbling over.', 'Coming! Stay on the ground, please.', 'Nice parking. Give us a moment.'],
+  left: ['Hey! We were not in yet! Land again.', 'Come back, we were nearly there!', 'Wait for us! We were still climbing in.'],
+  aboard: [
+    (hospital: string) => `Aboard and buckled. ${hospital}, please.`,
+    (hospital: string) => `Patient is in. Fly gently to ${hospital}.`,
+    (hospital: string) => `All in! Next stop, ${hospital}.`,
+  ],
+  jolt: ['Ow! Gently, please. Bumps make it worse.', 'The patient felt that one. Easy!', 'Ouch! He says the bus was smoother.'],
+  unloading: ['Landed! Stay put while he climbs out.', 'On the pad. Stay down until he is out.'],
+  leftPad: ['Wait, he is still in the back! Land again.', 'Not yet! You still have the patient.'],
+  won: ['Delivered! He wants to fly again tomorrow.', 'Safe and sound. The nurses waved.', 'Well flown. He tips in butter tarts.', 'Good as new, nearly. Thank you, pilot.'],
+  tooLate: ['Too late. A neighbour drove him instead.', 'Too late. He gave up and took the bus.'],
+  tooLateAboard: ['Out of time! Next time he takes a taxi.', 'Too late. He wanted a quicker ride. No pay.'],
+  crashed: ['Crash! Everyone is fine, but he took a taxi.', 'Crash! He is fine. He would rather walk now.'],
+  towed: ['Out of fuel. The tow truck drove him instead.', 'The tank ran dry. He got a lift in the tow truck.'],
+  tooFar: 'Too far to hobble. Land closer, please.',
+  noWay: 'They cannot get to you there. Try another spot.',
+  full: 'No free seat! Drop somebody off first.',
+  empty: (place: string) => `No patient yet! Pick him up in ${place}.`,
+  lowFuel: 'Your tank looks low. Fill up at base first.',
+} as const;

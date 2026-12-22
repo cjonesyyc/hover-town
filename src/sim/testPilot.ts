@@ -29,11 +29,12 @@ export const pilot = (world: World = createFakeWorld(), seed = 1) => {
 export const groundSpeed = (h: Heli) => Math.hypot(h.vel.x, h.vel.z);
 export const speedOf = (h: Heli) => Math.hypot(h.vel.x, h.vel.y, h.vel.z);
 
-/** Endless land with the base at the origin. */
+/** Endless land with the base at the origin, and no roads, so no cars. */
 export const landscape = (heightAt: (x: number, z: number) => number, size = 5000): World => ({
   ...createFakeWorld(),
   bounds: { minX: -size, maxX: size, minZ: -size, maxZ: size },
   places: [{ key: 'base', name: 'Base', kind: 'base', pos: { x: 0, y: heightAt(0, 0), z: 0 }, radius: 15 }],
+  graph: { nodes: [], edges: [] },
   surfaceAt: () => 0,
   buildingsNear: () => [],
   decksNear: () => [],
@@ -70,3 +71,23 @@ export const withBridge = (world: World, points: [number, number, number][], wid
 export const startingAt = (world: World, x: number, z: number, heading?: number): World => ({
   ...world, places: [{ key: 'base', name: 'Base', kind: 'base', pos: { x, y: 0, z }, radius: 0, ...(heading === undefined ? {} : { heading }) }],
 });
+
+export interface Aim { x: number; z: number; y: number; speed?: number; land?: boolean }
+/** Flies the real sim to a point, nose first, with ordinary input. With `land` it goes down there. False when it wrecks or runs out of time. */
+export const flyTo = (p: ReturnType<typeof pilot>, { x, z, y, speed = 45, land = false }: Aim, patience = 300): boolean => {
+  const limit = (v: number) => Math.max(-1, Math.min(1, v));
+  for (let i = 0; i < patience * 60; i++) {
+    const h = p.heli, dx = x - h.pos.x, dz = z - h.pos.z, far = Math.hypot(dx, dz), dy = y - h.pos.y;
+    if (h.wrecked) return false;
+    if (land ? h.grounded : far < 3 && Math.abs(dy) < 2 && groundSpeed(h) < 3) return true;
+    const sin = Math.sin(h.heading), cos = Math.cos(h.heading);
+    const bearing = Math.atan2(dx, -dz), off = Math.atan2(Math.sin(bearing - h.heading), Math.cos(bearing - h.heading));
+    const turn = far > 40 ? limit(off * 2) : 0;
+    const go = far > 40 && Math.abs(off) > 0.7 ? 0 : Math.min(speed, far * 0.6) / Math.max(far, 0.05);
+    const forward = (dx * sin - dz * cos) * go, right = (dx * cos + dz * sin) * go;
+    const down = land && far < 2.5 && groundSpeed(h) < 1.5;
+    const lift = down ? -1 : land || Math.abs(dy) < 0.4 ? 0 : limit(dy * (dy > 0 ? 0.4 : 0.25));
+    p.fly(1 / 60, { turn, pitch: limit(forward / (forward > 0 ? 60 : 20)), strafe: limit(right / 18), lift });
+  }
+  return false;
+};
