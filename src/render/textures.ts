@@ -53,6 +53,16 @@ const punched = (wall: Rgb, w: number, h: number, sill: Rgb): Paint => (p) => {
   });
 };
 
+/** Landing pad: dark disc, bright ring and a big letter. */
+const pad = (mark: Rgb, letter: readonly string[]): Paint => (p) => {
+  p.fill([84, 86, 90], 0.12);
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const r = Math.hypot(x - 31.5, y - 31.5);
+    if (r > 24 && r < 28) p.dot(x, y, mark, 1);
+  }
+  letter.forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') p.rect(22 + i * 4, 42 - j * 4, 4, 4, mark, 0.04); }));
+};
+
 const PAINT: Record<LayerName, Paint> = {
   glassBlue: curtain([[104, 156, 194], [114, 168, 204], [96, 146, 186], [130, 182, 212]], [204, 216, 222], [84, 124, 156]),
   glassGreen: curtain([[104, 160, 160], [114, 172, 168], [96, 150, 152], [130, 184, 176]], [196, 212, 204], [80, 126, 126]),
@@ -126,7 +136,25 @@ const PAINT: Record<LayerName, Paint> = {
     p.rect(31, 0, 2, 40, [214, 178, 74], 0.08);
   },
   plain: (p) => { p.fill([182, 176, 162], 0.1).rect(0, 0, SIZE, 1, [150, 144, 132]).rect(0, 0, 1, SIZE, [150, 144, 132]); },
-  field: (p) => { p.fill([182, 162, 104], 0.12); },
+  // Quarter sections and suburbs beyond the map, 10 m to a pixel.
+  field: (p) => {
+    const crops: Rgb[] = [[147, 152, 90], [164, 152, 98], [130, 144, 82], [180, 162, 106], [152, 148, 104]];
+    grid(16, (x, y) => { p.rect(x, y, 16, 16, p.pick(crops), 0.12).rect(x, y, 16, 1, [136, 132, 114], 0.1).rect(x, y, 1, 16, [136, 132, 114], 0.1); });
+  },
+  paint: (p) => { p.fill([246, 246, 246], 0.05); },
+  diagrid: (p) => {
+    const panes: Rgb[] = [[78, 122, 158], [86, 132, 168], [72, 114, 150], [96, 144, 178]];
+    // Six storeys of glass, then the steel triangles across all of them.
+    for (let f = 0; f < 6; f++) {
+      const y = Math.round((f * SIZE) / 6);
+      for (let x = 0; x < SIZE; x += 4) p.rect(x, y, 4, 11, p.pick(panes), 0.05);
+      p.rect(0, y, SIZE, 1, [72, 108, 136]);
+    }
+    for (let y = 0; y < SIZE; y++) for (const x of [y, SIZE - 1 - y]) for (let w = -3; w <= 3; w++) p.dot((x + w + SIZE) % SIZE, y, [222, 230, 234], 1);
+    p.rect(0, 0, SIZE, 3, [204, 212, 216]);
+  },
+  padBase: pad([232, 184, 64], ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.']),
+  padHospital: pad([246, 246, 240], ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#']),
 };
 
 /** 64 × 64 facades and roofs as one array texture, so a whole tile draws in one call. */

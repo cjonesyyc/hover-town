@@ -35,9 +35,11 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
   const effects = createEffects();
   const obstacles = createObstacles(world);
   const chase = createChase(world, obstacles);
+  chase.open();
   const hud = createHud(hudRoot, world);
   const scene = new THREE.Scene();
   scene.add(sky.mesh, tiles.group, heli.shadow, heli.group, effects.mesh);
+  const home = world.places.find((p) => p.kind === 'base')?.pos ?? null;
   const camera = new THREE.PerspectiveCamera(fixed?.fov ?? 60, 1, 1, 14000);
   camera.rotation.order = 'YXZ';
   const inside = new THREE.PerspectiveCamera(COCKPIT_FOV, 1, 0.1, 10);
@@ -47,8 +49,7 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
     camera.lookAt(fixed.lookAt.x, fixed.lookAt.y, fixed.lookAt.z);
   } else {
     // The helicopter starts at the base; until the first frame that is the best guess.
-    const base = world.places.find((p) => p.kind === 'base')?.pos;
-    camera.position.set(base?.x ?? 0, (base?.y ?? 0) + 5, base?.z ?? 0);
+    camera.position.set(home?.x ?? 0, (home?.y ?? 0) + 5, home?.z ?? 0);
   }
 
   let mode: CameraMode = 'chase';
@@ -89,7 +90,7 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
       const x = mix(a.pos.x, b.pos.x, alpha), y = mix(a.pos.y, b.pos.y, alpha), z = mix(a.pos.z, b.pos.z, alpha);
       const heading = mixHeading(a.heading, b.heading, alpha);
       const pitch = mix(a.pitch, b.pitch, alpha), roll = mix(a.roll, b.roll, alpha);
-      for (const e of events) if (e.t === 'respawn') { chase.cut(); effects.clear(); }
+      for (const e of events) if (e.t === 'respawn') { chase.cut(); chase.open(); effects.clear(); }
 
       obstacles.gather(x, z);
       feet = y - SKIDS;
@@ -136,7 +137,8 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
       inside.position.copy(cockpit.group.position);
       inside.rotation.copy(cockpit.group.rotation);
 
-      tiles.update(camera.position.x, camera.position.z);
+      // A wrecked or empty helicopter soon appears at the base, so have the city around it ready.
+      tiles.update(camera.position.x, camera.position.z, !fixed && (b.wrecked || b.fuel <= 0) ? home : null);
       hud.update(curr, above, events);
       renderer.info.reset();
       retro.render(scene, camera, pilot ? cockpit.scene : undefined, inside);
@@ -153,7 +155,7 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
         else c.setViewOffset(w, h, 0, covered / 2, w, h);
       }
     },
-    setCamera: (m) => { mode = m; chase.cut(); },
+    setCamera: (m) => { if (m !== mode) chase.cut(); mode = m; },
     toggleMap: () => hud.toggleMap(),
     stats: () => ({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     dispose: () => {

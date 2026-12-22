@@ -14,9 +14,10 @@ import { stats, writeAtomic } from './lib/download.ts';
 import { boxOf, inPolygon, insidePoints } from './lib/geo.ts';
 import { Grid } from './lib/spatial.ts';
 import { skylineOf, writeManifest } from './manifest.ts';
-import type { Point } from './network.ts';
+import { WIDTH } from './network.ts';
+import { peaceBridge, peaceTube } from './peace.ts';
 import { buildPlaces, createSite, worldRings } from './places.ts';
-import { GUESSED_CLEARANCE, HELICOPTER_GAP, roadInside, type RaiseContext, type Skywalk } from './raised.ts';
+import { corridorRing, corridorsOf, GUESSED_CLEARANCE, HELICOPTER_GAP, roadInside, type Corridor, type RaiseContext, type Skywalk, type Street } from './raised.ts';
 import { addRoads, buildRoads, pavedStrips } from './roads.ts';
 import { loadBridgeRows, loadCommunityRows, loadLandUseRows, loadParkRows, loadPlus15Rows, loadRoadRows, loadSourceDates, loadTrackRows, loadTreeRows, nearMap, polygonsOf } from './sources.ts';
 import { WORLD_DIR } from './lib/paths.ts';
@@ -50,9 +51,7 @@ console.log(`terrain: ${gaps} grid points without elevation data (filled from ne
 
 // W3 first, because the buildings need to know where the streets run under them.
 const waterLevel = (x: number, z: number) => (inWater(x, z) ? heightAt(x, z) : undefined);
-const roads = buildRoads(roadRows, bridgeRows, { heightAt, water: waterLevel });
-print(roads.report);
-addRoads(tiles, roads.runs);
+const network = buildRoads(roadRows, bridgeRows, { heightAt, water: waterLevel });
 
 const lrtBridges = polygonIndex(readBridges(bridgeRows)
   .filter((b) => b.carries.some((c) => /LRT/.test(c))).map((b) => ({ outer: b.ring, holes: [] })));
@@ -60,13 +59,6 @@ const { land, report: landReport } = readLand(landUseRows, parkRows, trackRows, 
 print(landReport);
 for (const kind of ['residential', 'commercial', 'industrial', 'park', 'rail'] as const) addAreas(tiles, kind, land[kind]);
 addAreas(tiles, 'water', waterPolygons);
-
-const paved = pavedStrips(roads.runs);
-const surface = surfaceGrid(water, [
-  { surface: Surface.grass, polygons: land.park, share: 0.5 },
-  { surface: Surface.rail, polygons: land.rail, share: 0.4 },
-  { surface: Surface.paved, polygons: paved, share: 0.4 },
-]);
 
 // W2: buildings.
 const skywalks = new Grid<Skywalk>(100);
@@ -78,15 +70,17 @@ const skywalkList = plus15Rows.flatMap((row) => polygonsOf(row.polygon).filter(n
   return { name: row.bridge_name ?? '', polygon, clearance: guessed ? GUESSED_CLEARANCE : posted, guessed };
 }));
 for (const walk of skywalkList) skywalks.add(boxOf(walk.polygon.outer), walk);
-const streets = new Grid<[Point, Point]>(100);
-for (const { cls, pts, h } of roads.runs) {
+const streets = new Grid<Street>(100);
+for (const { cls, pts, h } of network.streets) {
   if (h || cls === 'path') continue;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1]!, b = pts[i]!;
-    streets.add({ minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]), minZ: Math.min(a[1], b[1]), maxZ: Math.max(a[1], b[1]) }, [a, b]);
+    streets.add({ minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]), minZ: Math.min(a[1], b[1]), maxZ: Math.max(a[1], b[1]) }, { a, b, width: WIDTH[cls] });
   }
 }
 const raise: RaiseContext = { skywalks, roads: streets, elevationAt: (x, z) => heightAt(x, z) + ORIGIN.elevation };
+const corridors = new Grid<Corridor>(100);
+for (const corridor of corridorsOf(skywalkList, streets)) corridors.add(boxOf(corridorRing(corridor)), corridor);
 
 const records = only
   ? allRecords.filter((r) => {
@@ -98,7 +92,7 @@ const joined = joinOutlines(records, outlines);
 const need = needPolygon(records, outlines, joined, (outline) =>
   roadInside(outline, streets) >= 2 || skywalks.near(outline.box).some((w) => insidePoints(w.polygon).some(([x, z]) => inPolygon(outline, x, z))));
 const { polygons, bytes } = await loadPolygons([...need.keys()]);
-const { outcomes, repairs, lifted, unsure, high } = assemble({ records, outlines, joined, need, polygons, heightAt, raise });
+const { outcomes, repairs, lifted, unsure, high, cut } = assemble({ records, outlines, joined, need, polygons, heightAt, raise, corridors });
 const count = <T>(items: readonly T[], key: (item: T) => string) => {
   const counts: Record<string, number> = {};
   for (const item of items) counts[key(item)] = (counts[key(item)] ?? 0) + 1;
@@ -124,10 +118,32 @@ console.log(`raised: ${low.length} of them start less than ${GUESSED_CLEARANCE} 
   + `(${low.filter((l) => l.gap < HELICOPTER_GAP).length} under the ${HELICOPTER_GAP} m the helicopter needs), in ${new Set(low.map((l) => l.id)).size} buildings: ${count(low, (l) => l.how) || 'none'}`);
 console.log(`raised: ${skywalkList.length} Plus 15 bridges near the map (${guessedClearances} without a posted clearance, given ${GUESSED_CLEARANCE} m); `
   + `${unsure} parts over a street were left solid (not narrow or low enough to call a skywalk)`);
+console.log(`raised: ${cut} pieces lower than the clearance were cut out of streets under Plus 15 spans`);
 console.log(`raised: ${high} parts whose walls stop high up, with no street or skywalk to show open air, were left solid`);
 
-// Trees, clear of buildings, water, roads and track.
+// The Peace Bridge is added by hand from its outline: a road line to draw, and a building that makes its tube solid.
+const peace = peaceBridge(bridgeRows, heightAt, (x, z) => !!inWater(x, z));
+const tube = peaceTube(peace);
+if (!only || only.has(`${tube.ix}_${tube.iz}`)) tiles[tileIndex(tube.ix, tube.iz)]!.buildings.push(tube.building);
+console.log(`buildings: 1 added by hand (Peace Bridge tube, ${tube.building.parts.length} pieces, ID ${tube.building.id}), not counted as a City record`);
+
+// Roads, now that the buildings are known.
 const placedBuildings = tiles.flatMap((t) => t.buildings.map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));
+const solid = polygonIndex(placedBuildings.flatMap(({ b, ox, oz }) => b.parts.filter((p) => p.bottom === undefined)
+  .map((p) => ({ outer: p.ring.map((v, i) => v / 10 + (i % 2 ? oz : ox)), holes: (p.holes ?? []).map((h) => h.map((v, i) => v / 10 + (i % 2 ? oz : ox))) }))));
+const roads = network.finish((x, z) => !!solid(x, z));
+print(roads.report);
+console.log(`roads: Peace Bridge from x ${peace.pts[0]!.map((v) => v.toFixed(1)).join(', z ')} to x ${peace.pts.at(-1)!.map((v) => v.toFixed(1)).join(', z ')}`);
+const runs = [...roads.runs, peace];
+addRoads(tiles, runs);
+const paved = pavedStrips(runs);
+const surface = surfaceGrid(water, [
+  { surface: Surface.grass, polygons: land.park, share: 0.5 },
+  { surface: Surface.rail, polygons: land.rail, share: 0.4 },
+  { surface: Surface.paved, polygons: paved, share: 0.4 },
+]);
+
+// Trees, clear of buildings, water, roads and track.
 const footprints = polygonIndex(placedBuildings.flatMap((p) => worldRings(p).map((outer) => ({ outer, holes: [] }))));
 const onRoad = polygonIndex(paved);
 const onRail = polygonIndex(land.rail);
@@ -155,13 +171,13 @@ await Promise.all([
 
 // W4: places, skyline and manifest (a trial run stops before these).
 if (!only) {
-  const decks = roads.runs.filter((r) => r.h).flatMap((r) => r.pts);
+  const decks = runs.filter((r) => r.h).flatMap((r) => r.pts);
   const site = createSite({
     heightAt, buildings: placedBuildings, decks, trees,
     taken: (x, z) => !!(inWater(x, z) || onRoad(x, z) || onRail(x, z)),
   });
   const names = new Map(records.map((r) => [Number(r.struct_id), r.place_name ?? '']));
-  const places = buildPlaces({ site, tiles, names, bridges: bridgeRows, communities: communityRows });
+  const places = buildPlaces({ site, tiles, names, peace, communities: communityRows });
   const skyline = skylineOf(tiles);
   await Promise.all([
     writeAtomic(join(out, 'graph.json'), JSON.stringify(roads.graph)),

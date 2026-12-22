@@ -1,4 +1,4 @@
-import type { Bounds, Vec3 } from './types.ts';
+import type { Bounds, DeckSpan, TileData, Vec3 } from './types.ts';
 
 export const ORIGIN = { e: -4500, n: 5656500, elevation: 1040 } as const;
 export const TILE_SIZE = 500;
@@ -36,4 +36,13 @@ export const ringArea2 = (ring: readonly number[]): number => {
     sum += ring[i]! * ring[j + 1]! - ring[j]! * ring[i + 1]!;
   }
   return sum;
+};
+
+/** The solid bridge pieces of one tile, in world metres. */
+export const deckSpans = (tile: Pick<TileData, 'ix' | 'iz' | 'roads'>): DeckSpan[] => {
+  const { ox, oz } = tileOrigin(tile.ix, tile.iz);
+  return tile.roads.flatMap(({ pts, deck, width }) => {
+    const at = (i: number): Vec3 => ({ x: ox + pts[i * 2]! / 10, y: deck![i]! / 10, z: oz + pts[i * 2 + 1]! / 10 });
+    return deck ? deck.slice(1).map((_, i) => ({ a: at(i), b: at(i + 1), width })) : [];
+  });
 };

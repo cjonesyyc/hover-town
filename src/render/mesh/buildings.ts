@@ -1,13 +1,13 @@
 import earcut from 'earcut';
 import { ringArea2 } from '../../contracts/index.ts';
-import type { AreaKind, Building, TileData } from '../../contracts/index.ts';
+import type { AreaKind, Building } from '../../contracts/index.ts';
 import { hash2, light, TALL, type Rgb } from '../look.ts';
 import { layerIndex, TALL_FLAG, type LayerName } from './layers.ts';
 import { inside, offsetRing, orientedBox } from './rings.ts';
 import { gridHeight } from './terrain.ts';
 import type { MeshWriter } from './writer.ts';
 
-interface Style {
+export interface Style {
   wall: LayerName;
   tints: readonly Rgb[];
   /** Metres covered by one texture repeat, and how many whole window bays or storeys that holds. */
@@ -18,10 +18,12 @@ interface Style {
   shop?: boolean;
   pitched?: boolean;
   door?: boolean;
+  /** Texture runs on around corners instead of fitting whole windows to each wall. */
+  flow?: boolean;
 }
 const PALE: Rgb[] = [[255, 255, 255], [255, 246, 230], [236, 240, 244]];
 const grid4 = { wide: 13.6, bays: 4, tall: 14, storeys: 4 };
-const STYLES = {
+export const STYLES = {
   glassBlue: { wall: 'glassBlue', tints: PALE, ...grid4, shop: true },
   glassGreen: { wall: 'glassGreen', tints: PALE, ...grid4, shop: true },
   ribbon: { wall: 'ribbon', tints: [[255, 252, 246], [240, 234, 226], [234, 220, 206], [230, 236, 240]], ...grid4, shop: true },
@@ -35,6 +37,8 @@ const STYLES = {
   garage: { wall: 'garage', tints: [[250, 246, 238], [226, 214, 190]], wide: 6, bays: 1, tall: 3, storeys: 1, pitched: true, door: true },
   industrial: { wall: 'metal', tints: [[255, 255, 255], [240, 226, 198], [196, 214, 226]], wide: 16, bays: 2, tall: 8, storeys: 1 },
   institution: { wall: 'sandstone', tints: [[255, 250, 240], [240, 232, 220]], wide: 13, bays: 4, tall: 15, storeys: 4 },
+  diagrid: { wall: 'diagrid', tints: [[255, 255, 255]], wide: 20, bays: 1, tall: 24, storeys: 1, flow: true },
+  bowl: { wall: 'plain', tints: [[250, 244, 228]], wide: 8, bays: 1, tall: 8, storeys: 1 },
 } satisfies Record<string, Style>;
 
 const ROOFS: Rgb[] = [[250, 248, 242], [214, 208, 200], [232, 236, 240], [196, 186, 172]];
@@ -82,22 +86,30 @@ const face = (out: MeshWriter, pts: readonly (readonly [number, number, number])
   for (let i = 1; i + 1 < ids.length; i++) flip ? out.tri(ids[0]!, ids[i + 1]!, ids[i]!) : out.tri(ids[0]!, ids[i]!, ids[i + 1]!);
 };
 
-const addWalls = (out: MeshWriter, ring: readonly number[], base: number, foot: number, top: number, style: Style, tint: Rgb, flag: number, door: number): void => {
+const KERB: Rgb = [214, 208, 198];
+/** `footOf` gives the height where each edge's wall starts, or null when nothing of it can be seen. */
+const addWalls = (
+  out: MeshWriter, ring: readonly number[], base: number, lowest: number, top: number, style: Style, tint: Rgb, flag: number, door: number, footOf?: (edge: number) => number | null,
+): void => {
   const shopTop = style.shop ? (top - base < SHOP_HEIGHT * 1.5 ? top : base + SHOP_HEIGHT) : 0;
   const rows = Math.max(1, Math.round((top - base) / (style.tall / style.storeys))) / style.storeys;
-  const wall = (ax: number, az: number, bx: number, bz: number, y0: number, y1: number, u: number, v0: number, v1: number, layer: LayerName, lit: number) => {
-    const low = lit * (y0 === foot ? FOOT_SHADE : FOOT_SHADE + (1 - FOOT_SHADE) * Math.min(1, (y0 - foot) / (top - foot)));
+  const wall = (ax: number, az: number, bx: number, bz: number, y0: number, y1: number, u: number, v0: number, v1: number, layer: LayerName, lit: number, paint = tint) => {
+    const low = lit * (FOOT_SHADE + (1 - FOOT_SHADE) * Math.min(1, (y0 - lowest) / (top - lowest)));
     const id = layerIndex[layer] + flag;
     out.quad(
-      out.vert(bx, y0, bz, 0, v0, tint, low, id), out.vert(ax, y0, az, u, v0, tint, low, id),
-      out.vert(ax, y1, az, u, v1, tint, lit, id), out.vert(bx, y1, bz, 0, v1, tint, lit, id),
+      out.vert(bx, y0, bz, 0, v0, paint, low, id), out.vert(ax, y0, az, u, v0, paint, low, id),
+      out.vert(ax, y1, az, u, v1, paint, lit, id), out.vert(bx, y1, bz, 0, v1, paint, lit, id),
     );
   };
+  let run = 0;
   for (let i = 0; i < ring.length; i += 2) {
     const j = (i + 2) % ring.length;
     const ax = ring[i]!, az = ring[i + 1]!, bx = ring[j]!, bz = ring[j + 1]!;
     const l = Math.hypot(bx - ax, bz - az);
     if (l < 0.01) continue;
+    run += l;
+    const foot = footOf ? footOf(i) : lowest;
+    if (foot === null) continue;
     const lit = light((bz - az) / l, 0, (ax - bx) / l);
     const bay = style.wide / style.bays;
     // Whole window bays only; stubs show blank wall.
@@ -108,7 +120,17 @@ const addWalls = (out: MeshWriter, ring: readonly number[], base: number, foot: 
       continue;
     }
     const below = ((foot - base) * rows) / (top - base);
-    if (!shopTop) { wall(ax, az, bx, bz, foot, top, u, below, rows, style.wall, lit); continue; }
+    if (style.flow) {
+      const id = layerIndex[style.wall] + flag, v0 = (foot - base) / style.tall, v1 = (top - base) / style.tall;
+      out.quad(
+        out.vert(bx, foot, bz, -run / style.wide, v0, tint, lit * FOOT_SHADE, id), out.vert(ax, foot, az, (l - run) / style.wide, v0, tint, lit * FOOT_SHADE, id),
+        out.vert(ax, top, az, (l - run) / style.wide, v1, tint, lit, id), out.vert(bx, top, bz, -run / style.wide, v1, tint, lit, id),
+      );
+      continue;
+    }
+    // Small steps between roofs are kerbs and plant rooms, not storeys.
+    if (foot > lowest && top - foot < 3.5) { wall(ax, az, bx, bz, foot, top, l / 8, 0, (top - foot) / 8, 'plain', lit, KERB); continue; }
+    if (!shopTop || foot > lowest) { wall(ax, az, bx, bz, foot, top, u, below, rows, style.wall, lit); continue; }
     wall(ax, az, bx, bz, foot, shopTop, l < 3 ? 0.03 : Math.max(1, Math.round(l / 6.4)) / 2, 0, 1, 'shopfront', lit);
     if (shopTop < top) wall(ax, az, bx, bz, shopTop, top, u, 0, Math.max(1, Math.round((top - shopTop) / (style.tall / style.storeys))) / style.storeys, style.wall, lit);
   }
@@ -173,42 +195,86 @@ const addPitchedRoof = (out: MeshWriter, ring: readonly number[], base: number, 
   return eave;
 };
 
-/** Walls and roofs of one building. `dx`, `dz` move it, in metres. */
+/** Walls and roofs of one building in the style that suits it. `dx`, `dz` move it, in metres. */
 export const addBuilding = (out: MeshWriter, b: Building, dx: number, dz: number, land: AreaKind | undefined, grid?: Float32Array): void => {
   const height = b.parts.reduce((h, p) => Math.max(h, p.top - b.base), 0) / 10;
   const floorArea = b.parts.reduce((a, p) => Math.max(a, Math.abs(ringArea2(p.ring)) / 200), 0);
-  const style: Style = chooseStyle(b, height, floorArea, land, hash2(b.id, 1));
+  addParts(out, b, dx, dz, chooseStyle(b, height, floorArea, land, hash2(b.id, 1)), grid);
+};
+
+interface Solid { ring: number[]; holes: number[][]; from: number; top: number; x0: number; x1: number; z0: number; z1: number }
+const within = (s: Solid, x: number, z: number) =>
+  x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1 && inside(s.ring, x, z) && !s.holes.some((h) => inside(h, x, z));
+
+/** Top of the solid mass standing at this point from `foot` upwards, or `foot` when there is none. */
+const covered = (solids: readonly Solid[], self: Solid, x: number, z: number, foot: number): number => {
+  let top = foot;
+  for (const s of solids) if (s !== self && s.top > top && s.from <= foot + 0.05 && within(s, x, z)) top = s.top;
+  return top;
+};
+
+export const addParts = (out: MeshWriter, b: Building, dx: number, dz: number, style: Style, grid?: Float32Array): void => {
+  const height = b.parts.reduce((h, p) => Math.max(h, p.top - b.base), 0) / 10;
   const tint = pick(style.tints, hash2(b.id, 2));
   const roofTint = pick(style.pitched ? SHINGLES : ROOFS, hash2(b.id, 3));
   const flag = height > TALL ? TALL_FLAG : 0;
   const base = b.base / 10;
   const metres = (ring: readonly number[]) => ring.map((v, i) => v / 10 + (i % 2 ? dz : dx));
-  const parts = b.parts.length > 1 ? [...b.parts].sort((p, q) => p.top - q.top) : b.parts;
-  parts.forEach((part, k) => {
-    const raised = part.bottom !== undefined;
-    const from = raised ? part.bottom! / 10 : base;
-    if (part.ring.length < 6 || part.top / 10 <= from) return;
-    let ring = metres(part.ring);
+  const solids: Solid[] = [];
+  for (const part of b.parts.length > 1 ? [...b.parts].sort((p, q) => p.top - q.top) : b.parts) {
+    const from = part.bottom === undefined ? base : part.bottom / 10;
+    if (part.ring.length < 6 || part.top / 10 <= from) continue;
+    const s: Solid = { ring: metres(part.ring), holes: (part.holes ?? []).filter((h) => h.length >= 6).map(metres), from, top: part.top / 10, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    for (let i = 0; i < s.ring.length; i += 2) {
+      s.x0 = Math.min(s.x0, s.ring[i]!); s.x1 = Math.max(s.x1, s.ring[i]!); s.z0 = Math.min(s.z0, s.ring[i + 1]!); s.z1 = Math.max(s.z1, s.ring[i + 1]!);
+    }
+    solids.push(s);
+  }
+  const several = solids.length > 1;
+  solids.forEach((s, k) => {
+    const { holes, from, top } = s;
+    const raised = from > base;
     // Stacked parts often share a wall line; taller ones sit a few centimetres proud so they do not flicker.
-    if (k > 0) ring = offsetRing(ring, Math.min(k, 8) * RAISE);
-    const holes = (part.holes ?? []).filter((h) => h.length >= 6).map(metres);
-    const top = part.top / 10;
+    const ring = k > 0 ? offsetRing(s.ring, Math.min(k, 8) * RAISE) : s.ring;
     let foot = from;
     if (grid && !raised) for (let i = 0; i < ring.length; i += 2) foot = Math.min(foot, gridHeight(grid, ring[i]! - dx, ring[i + 1]! - dz) - 0.3);
     const eave = style.pitched && !raised && holes.length === 0 ? addPitchedRoof(out, ring, base, top, tint, roofTint, hash2(b.id, 4) < 0.4) : null;
-    if (eave === null) addFlat(out, ring, holes, top, style.pitched ? [214, 208, 200] : roofTint, flag);
+    if (eave === null && !(several && roofHidden(solids, s))) addFlat(out, ring, holes, top, style.pitched ? [214, 208, 200] : roofTint, flag);
     if (raised) addFlat(out, ring, holes, from, tint, flag, true);
     const door = style.door && !raised ? (Math.floor(hash2(b.id, 5) * (ring.length / 2)) * 2) : -1;
-    for (const outline of [ring, ...holes]) addWalls(out, outline, from, foot, eave ?? top, raised ? { ...style, shop: false } : style, tint, flag, door);
+    [s.ring, ...holes].forEach((outline, n) => {
+      // Walls shared with a neighbouring part are inside the building: draw only what rises above it.
+      const footOf = (i: number): number | null => {
+        const j = (i + 2) % outline.length;
+        const ax = outline[i]!, az = outline[i + 1]!, ex = outline[j]! - ax, ez = outline[j + 1]! - az;
+        const l = Math.hypot(ex, ez) || 1, ox = (ez / l) * 0.12, oz = (-ex / l) * 0.12;
+        let start = Infinity;
+        for (const t of [0.04, 0.35, 0.65, 0.96]) {
+          start = Math.min(start, covered(solids, s, ax + ex * t + ox, az + ez * t + oz, from));
+          if (start <= from) return foot;
+        }
+        return start >= top - 0.02 ? null : start - 0.02;
+      };
+      addWalls(out, n === 0 ? ring : outline, from, foot, eave ?? top, raised ? { ...style, shop: false } : style, tint, flag, door, several && eave === null ? footOf : undefined);
+    });
   });
 };
 
-export const addBuildings = (out: MeshWriter, tile: TileData, grid: Float32Array): void => {
-  const land = tile.areas.filter((a) => a.kind === 'commercial' || a.kind === 'industrial' || a.kind === 'residential');
-  for (const b of tile.buildings) {
-    const ring = b.parts[0]?.ring;
-    if (!ring) continue;
-    const zone = b.kind === 'other' ? land.find((a) => inside(a.ring, ring[0]!, ring[1]!))?.kind : undefined;
-    addBuilding(out, b, 0, 0, zone, grid);
-  }
+/** True when a taller part stands over the whole roof. Checks the corners and the middle of each edge. */
+const roofHidden = (solids: readonly Solid[], s: Solid): boolean => {
+  const { ring } = s;
+  let cx = 0, cz = 0;
+  for (let i = 0; i < ring.length; i += 2) { cx += ring[i]!; cz += ring[i + 1]!; }
+  cx /= ring.length / 2; cz /= ring.length / 2;
+  return solids.some((o) => {
+    if (o === s || o.top <= s.top || o.from > s.top || o.holes.length > 0 || o.x0 > s.x0 + 0.1 || o.x1 < s.x1 - 0.1 || o.z0 > s.z0 + 0.1 || o.z1 < s.z1 - 0.1) return false;
+    for (let i = 0; i < ring.length; i += 2) {
+      const j = (i + 2) % ring.length;
+      for (const [x, z] of [[ring[i]!, ring[i + 1]!], [(ring[i]! + ring[j]!) / 2, (ring[i + 1]! + ring[j + 1]!) / 2]] as const) {
+        const l = Math.hypot(cx - x, cz - z) || 1;
+        if (!within(o, x + ((cx - x) / l) * 0.1, z + ((cz - z) / l) * 0.1)) return false;
+      }
+    }
+    return true;
+  });
 };

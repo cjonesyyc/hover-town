@@ -2,7 +2,7 @@
 import type { Game } from './realPage.ts';
 import type { Goal } from './pilot.ts';
 import { launch, open, root, serve } from './harness.ts';
-import { loadWorldFromDisk } from './world.ts';
+import { loadWorldFromDisk } from '../../src/world/disk.ts';
 
 const world = await loadWorldFromDisk();
 const ground = world.heightAt;

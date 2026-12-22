@@ -40,15 +40,28 @@ export const buildTerrain = (grid: Float32Array): TerrainData => {
   return { position, shade, minY, maxY };
 };
 
-/** The same for every tile, so it is made once on the main thread and copied. */
+/** Index entries of the full 10 m mesh; the coarse mesh follows them. */
+export const FULL_INDEX = CELLS * CELLS * 6;
+/**
+ * The same for every tile. First the full mesh, then a coarse one for distant tiles: 20 m cells inside,
+ * but every 10 m point along the border, so tiles of either kind join without cracks.
+ */
 export const terrainIndex = (): Uint16Array<ArrayBuffer> => {
   const side = CELLS + 1;
-  const index = new Uint16Array(CELLS * CELLS * 6);
-  for (let j = 0, n = 0; j < CELLS; j++) for (let i = 0; i < CELLS; i++) {
+  const index: number[] = [];
+  for (let j = 0; j < CELLS; j++) for (let i = 0; i < CELLS; i++) {
     const a = j * side + i;
-    for (const v of [a, a + side, a + 1, a + 1, a + side, a + side + 1]) index[n++] = v;
+    index.push(a, a + side, a + 1, a + 1, a + side, a + side + 1);
   }
-  return index;
+  for (let j = 0; j < CELLS; j += 2) for (let i = 0; i < CELLS; i += 2) {
+    const at = (u: number, v: number) => (j + v) * side + i + u;
+    const edge = i === 0 || j === 0 || i === CELLS - 2 || j === CELLS - 2;
+    if (!edge) { index.push(at(0, 0), at(0, 2), at(2, 0), at(2, 0), at(0, 2), at(2, 2)); continue; }
+    // Around the middle point, anticlockwise from above, adding the border's own points.
+    const ring = [at(0, 0), ...(i === 0 ? [at(0, 1)] : []), at(0, 2), ...(j === CELLS - 2 ? [at(1, 2)] : []), at(2, 2), ...(i === CELLS - 2 ? [at(2, 1)] : []), at(2, 0), ...(j === 0 ? [at(1, 0)] : [])];
+    ring.forEach((a, k) => index.push(at(1, 1), a, ring[(k + 1) % ring.length]!));
+  }
+  return new Uint16Array(index);
 };
 
 /** x, y, z in tile metres, then kind + size (0…0.99) per tree. */

@@ -4,7 +4,8 @@
 import type { Heli, Snapshot, World } from '../../src/contracts/index.ts';
 import { createSim } from '../../src/sim/index.ts';
 import { arrived, IDLE, steer, type Goal } from './pilot.ts';
-import { loadWorldFromDisk, type LoadedWorld } from './world.ts';
+import { loadWorldFromDisk } from '../../src/world/disk.ts';
+import type { LoadedWorld } from '../../src/world/load.ts';
 
 /** From src/sim/tuning.ts: body radius, rotor height above and skid depth below the position. */
 const RADIUS = 2, HEAD = 1.8, SKIDS = 1.5;

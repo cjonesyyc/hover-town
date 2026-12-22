@@ -1,10 +1,13 @@
 import { TILE_SIZE } from '../../contracts/index.ts';
 import type { AreaKind, RoadClass, RoadLine, TileData } from '../../contracts/index.ts';
 import { hash2 } from '../look.ts';
+import { URBAN_CELL, URBAN_SIDE } from './urban.ts';
 
-export const GROUND_COLOR = '#b7a064';
+/** Bare ground: dry prairie outside the built-up area, worn pavement and gravel inside it. */
+const PRAIRIE = [156, 151, 98] as const;
+const CITY = [158, 154, 143] as const;
 const AREA_COLOR: Record<AreaKind, string> = {
-  residential: '#93985a', commercial: '#a79f8d', industrial: '#a89674', park: '#6c9344', rail: '#7d6c5c', water: '#2b8791',
+  residential: '#93985a', commercial: '#a39e92', industrial: '#a89674', park: '#6c9344', rail: '#7d6c5c', water: '#2b8791',
 };
 const AREA_ORDER: AreaKind[] = ['residential', 'commercial', 'industrial', 'park', 'rail', 'water'];
 const ROAD_COLOR: Record<RoadClass, string> = { highway: '#56585e', major: '#5c5d61', minor: '#67676a', lane: '#8d8674', path: '#cbbd94' };
@@ -109,14 +112,25 @@ const weather = (data: Uint8ClampedArray, size: number, ix: number, iz: number) 
 export type GroundJob = Pick<TileData, 'ix' | 'iz' | 'areas' | 'roads'> & {
   /** Roads of neighbouring tiles that may reach over the border, in this tile's coordinates. */
   nearby: RoadLine[];
+  /** How built-up the ground is, 0…255: see urban.ts. */
+  urban: Uint8Array;
 };
 /** One square of ground colours, row 0 = north. */
 export const paintGround = (job: GroundJob, size: number): Uint8Array<ArrayBuffer> => {
   const ctx = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true, alpha: false });
   if (!ctx) throw new Error('This browser cannot paint the ground textures (no OffscreenCanvas 2D).');
-  ctx.fillStyle = GROUND_COLOR;
-  ctx.fillRect(0, 0, size, size);
   ctx.scale(size / FULL, size / FULL);
+  // A few cells enlarged smoothly, one cell beyond each edge so neighbouring tiles match.
+  const small = new OffscreenCanvas(URBAN_SIDE, URBAN_SIDE);
+  const base = small.getContext('2d')!;
+  const cells = base.createImageData(URBAN_SIDE, URBAN_SIDE);
+  job.urban.forEach((u, i) => {
+    for (let c = 0; c < 3; c++) cells.data[i * 4 + c] = PRAIRIE[c]! + ((CITY[c]! - PRAIRIE[c]!) * u) / 255;
+    cells.data[i * 4 + 3] = 255;
+  });
+  base.putImageData(cells, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(small, -URBAN_CELL * 10, -URBAN_CELL * 10, URBAN_SIDE * URBAN_CELL * 10, URBAN_SIDE * URBAN_CELL * 10);
   for (const kind of AREA_ORDER) for (const area of job.areas) {
     if (area.kind !== kind || area.ring.length < 6) continue;
     ctx.beginPath();

@@ -15,7 +15,7 @@ Node 23.9 runs the tools, but Vitest does not officially support it. npm 11.4.1 
 ## Ownership
 | Path | Owner |
 |---|---|
-| `src/contracts/`, `src/app/`, root config, `docs/` | main session |
+| `src/contracts/`, `src/app/`, `src/world/`, root config, `docs/` | main session |
 | `pipeline/`, `public/world/` | `world-data` |
 | `src/render/`, `src/ui/`, `src/audio/` | `renderer` |
 | `src/sim/` | `gameplay` |
@@ -51,12 +51,12 @@ The code is the reference: read `src/contracts/types.ts` (world and sim), `view.
 - Only browser code imports `view.ts`. `index.ts` leaves it out so the sim cannot see browser types.
 - The renderer interpolates between the last two snapshots. The sim uses `createRng(seed)` only, so the same seed and inputs give the same result.
 - The app imports `createSim` from `src/sim/index.ts` and `createView` from `src/render/index.ts`.
-- Bridges are `deck` heights on road lines and graph edges. `heightAt` and `surfaceAt` ignore them. Landing on a bridge is not supported yet.
+- Bridges are `deck` heights on road lines and graph edges. `heightAt` and `surfaceAt` ignore them; `decksNear` returns them as solid spans. You can land on them and fly under them, not through them. Piers are placed by `addPiers` at load and come back from `buildingsNear` with negative IDs.
 - All tile files load before the sim starts (a few MB compressed), so `buildingsNear` can answer at once. "Streaming" in R4 means building and dropping meshes, not downloading.
 - `skyline` holds every building over 30 m. Headings stay in 0…2π; blend them with `mixHeading`.
 
 ## Fake world
-`src/contracts/fakeWorld.ts` is a 1 × 1 km city around the origin: a hill, a river with one bridge, a rail line, 40 buildings and a road grid. Renderer and gameplay build against it, so neither waits for the pipeline. Scenes: `fake`, `fake-river`, `fake-street`, plus `chase` and `cockpit` for the helicopter's own cameras (in `src/app/scenes.ts`).
+`src/contracts/fakeWorld.ts` is a 1 × 1 km city around the origin: a hill, a river with one bridge, a rail line, 40 buildings and a road grid. Renderer and gameplay build against it, so neither waits for the pipeline. Open it with `?world=fake`. All scenes are listed in `src/app/scenes.ts`: `fake…` for this city, the rest for Calgary.
 
 ## Budgets
 | | Limit |

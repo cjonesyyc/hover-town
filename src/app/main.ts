@@ -5,12 +5,14 @@ import { readOptions } from './scenes.ts';
 import type { CameraMode } from '../contracts/view.ts';
 import { createView } from '../render/index.ts';
 import { createSim } from '../sim/index.ts';
+import { fetchWorld } from '../world/fetch.ts';
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const page = document.documentElement;
 
 const fail = (reason: unknown) => {
   const box = byId('error');
+  byId('loading').hidden = true;
   box.hidden = false;
   box.textContent = reason instanceof Error ? reason.message : String(reason);
   page.dataset.state = 'error';
@@ -19,8 +21,9 @@ addEventListener('error', (e) => fail(e.error ?? e.message));
 addEventListener('unhandledrejection', (e) => fail(e.reason));
 
 const start = async () => {
-  const { scene, seed, freeze } = readOptions(location.search);
-  const world = createFakeWorld();
+  const { scene, seed, freeze, world: name } = readOptions(location.search);
+  const progress = byId('progress');
+  const world = name === 'fake' ? createFakeWorld() : await fetchWorld((share) => { progress.style.width = `${share * 100}%`; });
   const view = createView(byId('view'), byId('hud'), world, scene && 'fixed' in scene ? scene.fixed : undefined);
   let camera: CameraMode = scene && 'follow' in scene ? scene.follow : 'chase';
   view.setCamera(camera);
@@ -35,6 +38,7 @@ const start = async () => {
   });
   const advance = createLoop(createSim(world, seed), readInput);
   await view.ready();
+  byId('loading').hidden = true;
 
   let last = performance.now();
   const draw = (now: number) => {

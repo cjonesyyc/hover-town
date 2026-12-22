@@ -7,7 +7,7 @@ import { createLoop } from '../../src/app/loop.ts';
 import { createView } from '../../src/render/index.ts';
 import { createSim } from '../../src/sim/index.ts';
 import { arrived, IDLE, steer, type Goal } from './pilot.ts';
-import { loadWorld } from './world.ts';
+import { loadWorld } from '../../src/world/load.ts';
 
 const params = new URLSearchParams(location.search);
 const vec = (name: string) => {

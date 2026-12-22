@@ -6,7 +6,7 @@ import { wktPolygons, type BridgeRow } from './sources.ts';
 import { keyOf, WIDTH, type Line, type Network, type Piece, type Point } from './network.ts';
 
 /** Metres from a lower road or water to the deck above it. */
-const OVER_ROAD = 5.5;
+const OVER_ROAD = 6;
 const OVER_WATER = 2.5;
 /** Steepest ramp added where the ground alone would leave too little room. */
 const GRADE = 0.08;
@@ -56,24 +56,31 @@ export const separateGrades = (lines: readonly Line[], bridges: readonly Bridge[
   }
   const separated = new Map<Line, Set<number>>();
   let nodes = 0;
+  /** Both must run on through the point; a road that only ends here is a real junction. */
+  const through = (side: { line: Line; index: number }[]) =>
+    side.reduce((n, { line, index }) => n + (index > 0 && index < line.pts.length - 1 ? 2 : 1), 0) >= 2;
+  const lift = (side: { line: Line; index: number }[]) => {
+    for (const { line, index } of side) separated.set(line, (separated.get(line) ?? new Set()).add(index));
+    nodes++;
+  };
   for (const [, list] of uses) {
     const [x, z] = list[0]!.line.pts[list[0]!.index]!;
+    // A pedestrian bridge never meets the road it passes over.
+    const paths = list.filter(({ line }) => line.cls === 'path');
+    if (through(paths) && through(list.filter(({ line }) => line.cls !== 'path'))) {
+      lift(paths);
+      continue;
+    }
     for (const bridge of bridges.filter(forRoads)) {
       if (!(inRing(bridge.ring, x, z) || ringDistance(bridge.ring, x, z) < 3)) continue;
       const on = (names: string[]) => list.filter(({ line }) => names.some((n) => sameRoad(roadName(line.name), n)));
       const upper = on(bridge.carries), lower = on([bridge.crosses]).filter((u) => !upper.includes(u));
-      // Both must run on through the point; a road that only ends here is a real junction.
-      const through = (side: typeof list) => side.reduce((n, { line, index }) => n + (index > 0 && index < line.pts.length - 1 ? 2 : 1), 0) >= 2;
       // With no crossed road named, any other road crossing well inside the structure is underneath it.
       const { cx, cz, ux, uz, halfLength } = bridge.box;
       const inner = Math.abs((x - cx) * ux + (z - cz) * uz) < halfLength - 15;
       const other = inner ? list.filter((u) => !upper.includes(u) && u.line.name && u.line.cls !== 'path') : [];
       if (!through(upper) || !(through(lower) || through(other))) continue;
-      for (const { line, index } of upper) {
-        const set = separated.get(line) ?? new Set();
-        separated.set(line, set.add(index));
-      }
-      nodes++;
+      lift(upper);
       break;
     }
   }
@@ -88,6 +95,38 @@ export interface DeckResult {
   why: Map<number, Why>;
   stats: { crossings: number; atGrade: number; byPolygon: number; byClass: number; byName: number; byApproach: number };
 }
+
+/** Decks closer in height than this are one surface; farther apart, one passes under the other (m). */
+const SAME_LEVEL = 3.5;
+
+/**
+ * Carriageways and sidewalks side by side are solved one by one, which leaves them a step or two apart
+ * although they overlap. The lower one is brought up to the higher.
+ */
+const levelSideBySide = ({ x, z, pieces }: Network, h: Float64Array, ground: Float64Array) => {
+  interface Spot { i: number; piece: number; ux: number; uz: number; width: number }
+  const spots: Spot[] = [];
+  const grid = new Grid<Spot>(30);
+  pieces.forEach(({ ids, cls }, piece) => ids.forEach((i, at) => {
+    if (h[i]! <= ground[i]! + 0.3) return;
+    const a = ids[Math.max(0, at - 1)]!, b = ids[Math.min(ids.length - 1, at + 1)]!;
+    const length = Math.hypot(x[b]! - x[a]!, z[b]! - z[a]!) || 1;
+    const spot = { i, piece, ux: (x[b]! - x[a]!) / length, uz: (z[b]! - z[a]!) / length, width: WIDTH[cls] };
+    spots.push(spot);
+    grid.add({ minX: x[i]!, maxX: x[i]!, minZ: z[i]!, maxZ: z[i]! }, spot);
+  }));
+  for (let round = 0; round < 3; round++) {
+    for (const s of spots) {
+      for (const o of grid.near({ minX: x[s.i]! - 14, maxX: x[s.i]! + 14, minZ: z[s.i]! - 14, maxZ: z[s.i]! + 14 })) {
+        const rise = h[o.i]! - h[s.i]!;
+        if (o.piece === s.piece || rise <= 0.2 || rise > SAME_LEVEL || Math.abs(s.ux * o.ux + s.uz * o.uz) < 0.9) continue;
+        const dx = x[o.i]! - x[s.i]!, dz = z[o.i]! - z[s.i]!;
+        // Beside, not ahead: across the road they overlap, along it they are level with each other.
+        if (Math.abs(dx * s.ux + dz * s.uz) < 5 && Math.abs(dz * s.ux - dx * s.uz) < (s.width + o.width) / 2) h[s.i] = h[o.i]!;
+      }
+    }
+  }
+};
 
 export const deriveDecks = (net: Network, bridges: readonly Bridge[], terrain: Terrain): DeckResult => {
   const { x, z, pieces } = net;
@@ -191,7 +230,7 @@ export const deriveDecks = (net: Network, bridges: readonly Bridge[], terrain: T
         if (!cross) continue;
         const t = ((x[c]! - x[a]!) * sz - (z[c]! - z[a]!) * sx) / cross;
         const u = ((x[c]! - x[a]!) * rz - (z[c]! - z[a]!) * rx) / cross;
-        if (t < 0 || t >= 1 || u < 0 || u >= 1) continue;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
         const px = x[a]! + rx * t, pz = z[a]! + rz * t;
         if (seen.some((p) => Math.abs(p[0] - px) < 1 && Math.abs(p[1] - pz) < 1)) continue;
         seen.push([px, pz]);
@@ -201,7 +240,9 @@ export const deriveDecks = (net: Network, bridges: readonly Bridge[], terrain: T
         let how: keyof typeof stats = 'byClass';
         if ((first.cls === 'path') !== (second.cls === 'path')) upper = first.cls === 'path' ? one : two;
         if (!upper) {
-          const here = bridgesAt(px, pz);
+          // The same reach as `separateGrades`, so a vertex split there is decided the same way here.
+          const here = bridgeGrid.near({ minX: px - 3, maxX: px + 3, minZ: pz - 3, maxZ: pz + 3 })
+            .filter((br) => inRing(br.ring, px, pz) || ringDistance(br.ring, px, pz) < 3);
           const fits = (s: Sub) => here.some((br) => alongside(s.a, s.b, br));
           const carried = (s: Sub) => here.some((br) => named(pieces[s.piece]!, br));
           if (carried(one) !== carried(two)) { upper = carried(one) ? one : two; how = 'byName'; }
@@ -313,22 +354,27 @@ export const deriveDecks = (net: Network, bridges: readonly Bridge[], terrain: T
     for (let i = 0; i < count; i++) h[i] = Math.max(h[i]!, need[i]!);
   }
 
-  // A deck road cannot drop into a cutting and climb out again (bare-earth LiDAR shows what is under a
-  // bridge), so along the same road nothing falls away faster than a steep ramp.
-  const slope: [number, string][] = [];
-  for (const { ids, name } of pieces) if (name) for (const i of ids) if (why.has(i)) slope.push([i, name]);
-  while (slope.length) {
-    const [i, name] = slope.pop()!;
-    for (const { to, length, piece } of links[i]!) {
-      const value = h[i]! - MAX_GRADE * length;
-      if (pieces[piece]!.name === name && value > h[to]! + 0.3) { h[to] = value; slope.push([to, name]); }
+  // A road cannot drop into a cutting and climb out again (bare-earth LiDAR shows what is under a bridge),
+  // and every road meeting a raised junction has to climb to it: nothing falls away faster than a steep ramp.
+  const smooth = () => {
+    const slope = [...h.keys()].filter((i) => h[i]! > ground[i]! + 0.3);
+    while (slope.length) {
+      const i = slope.pop()!;
+      for (const { to, length } of links[i]!) {
+        const value = h[i]! - MAX_GRADE * length;
+        if (value > h[to]! + 0.3) { h[to] = value; slope.push(to); }
+      }
     }
-  }
+  };
+  smooth();
+  levelSideBySide(net, h, ground);
+  smooth();
 
   const deck = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
     h[i] = Math.max(h[i]!, ground[i]!);
-    if (why.has(i) || h[i]! > ground[i]! + 0.3) deck[i] = 1;
+    // A deck lying on the ground is just road, and would be a solid slab for no reason.
+    if (waterLevel.has(i) || h[i]! > ground[i]! + 0.3) deck[i] = 1;
     if (deck[i] && !why.has(i)) why.set(i, 'over a road');
   }
   return { h, deck, why, stats };

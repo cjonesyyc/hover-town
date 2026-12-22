@@ -52,11 +52,14 @@ describe('input', () => {
 describe('page options', () => {
   it('reads scene, seed and freeze', () => {
     expect(readOptions('?scene=fake-river&seed=7&freeze=1')).toMatchObject({ seed: 7, freeze: true, scene: { fixed: { fov: 60 } } });
-    expect(readOptions('?scene=cockpit').scene).toEqual({ follow: 'cockpit' });
-    expect(readOptions('')).toMatchObject({ seed: 1, freeze: false, scene: undefined });
+    expect(readOptions('?scene=cockpit')).toMatchObject({ world: 'calgary', scene: { follow: 'cockpit' } });
+    expect(readOptions('?scene=fake').world).toBe('fake');
+    expect(readOptions('?world=fake').world).toBe('fake');
+    expect(readOptions('')).toMatchObject({ seed: 1, freeze: false, scene: undefined, world: 'calgary' });
   });
   it('rejects unknown scenes and bad seeds', () => {
     expect(() => readOptions('?scene=nope')).toThrow(/Unknown scene "nope".*fake/);
     expect(() => readOptions('?seed=abc')).toThrow(/seed/);
+    expect(() => readOptions('?world=mars')).toThrow(/calgary, fake/);
   });
 });

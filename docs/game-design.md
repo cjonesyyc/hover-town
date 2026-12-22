@@ -26,7 +26,7 @@ Starting values (tune at the M2 fun gate):
 |---|---|
 | Top speed | 60 m/s |
 | Time to top speed | 5 s |
-| Climb / descend | 10 / 8 m/s |
+| Climb / descend | 12 / 8 m/s |
 | Max pitch / roll | 25° / 35° |
 | Safe landing | under 3 m/s down, under 4 m/s sideways, slope under 10° |
 | Hard landing | 3–7 m/s down: damage in proportion. Above 7: crash |

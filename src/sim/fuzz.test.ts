@@ -10,8 +10,9 @@ it('long wild flights with broken input never give bad numbers or leave the worl
     const p = pilot(undefined, seed);
     const { bounds } = p.world;
     const any = () => (rng() < 0.15 ? extremes[Math.floor(rng() * extremes.length)]! : rng() * 2 - 1);
+    // Biased downwards: climbing is faster than sinking, and crashes only happen near the ground.
     for (let i = 0; i < 600; i++) {
-      p.fly(0.5, { pitch: any() + 0.3, turn: any(), strafe: any(), lift: any() - 0.1 }, (h) => {
+      p.fly(0.5, { pitch: any() + 0.3, turn: any(), strafe: any(), lift: any() - 0.3 }, (h) => {
         const numbers = [...Object.values(h.pos), ...Object.values(h.vel), ...Object.values(p.last.wind), h.heading, h.pitch, h.roll, h.rotor, h.fuel, h.damage];
         // One check per step keeps this quick.
         const good = numbers.every(Number.isFinite) && p.clearance > -1e-9

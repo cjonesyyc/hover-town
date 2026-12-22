@@ -3,28 +3,33 @@ import { TILE_SIZE, TILES_X, TILES_Z, tileOrigin, WORLD_BOUNDS } from '../src/co
 import type { RoadClass, RoadGraph, TileData } from '../src/contracts/types.ts';
 import { deriveDecks, readBridges, separateGrades, type Terrain } from './decks.ts';
 import type { Polygon } from './lib/geo.ts';
-import { buildNetwork, clipSegment, readLines, snapEnds, SPEED, WIDTH, type Point } from './network.ts';
+import { buildNetwork, clipSegment, readLines, snapEnds, SPEED, WIDTH, type Piece, type Point } from './network.ts';
 import type { BridgeRow, RoadRow } from './sources.ts';
 import { tileIndex } from './tiles.ts';
 
 /** A stretch of road that is all on the ground or all on a deck. `h` is world y per point. */
-export interface Run { cls: RoadClass; name: string; pts: Point[]; h?: number[] }
+export interface Run { cls: RoadClass; name: string; pts: Point[]; h?: number[]; width?: number; landmark?: string }
 export interface Roads { runs: Run[]; graph: RoadGraph; report: string[] }
 
 const round = (v: number) => Math.round(v * 10) / 10 || 0;
 
-export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly BridgeRow[], terrain: Terrain): Roads => {
+/**
+ * Derives the network. Call `finish` once the buildings are known: unnamed driveways that run inside
+ * one (parkade ramps and the like) are left out.
+ */
+export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly BridgeRow[], terrain: Terrain) => {
   const { lines, unknown, outside } = readLines(rows);
   const snapped = snapEnds(lines);
   const bridges = readBridges(bridgeRows);
   const grades = separateGrades(lines, bridges);
   const net = buildNetwork(lines, grades.separated);
   const { h, deck, why, stats } = deriveDecks(net, bridges, terrain);
-  const { x, z, pieces } = net;
+  const { x, z } = net;
   const point = (i: number): Point => [x[i]!, z[i]!];
   const distance = (a: number, b: number) => Math.hypot(x[b]! - x[a]!, z[b]! - z[a]!);
 
-  // Runs for tiles and ground painting.
+  /** Runs for tiles and ground painting: stretches all on the ground or all on a deck. */
+  const runsOf = (pieces: readonly Piece[]) => {
   const runs: Run[] = [];
   for (const { cls, name, ids, original } of pieces) {
     const onDeck = (at: number) => deck[ids[at - 1]!] === 1 || deck[ids[at]!] === 1;
@@ -37,6 +42,28 @@ export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly Bridge
       start = end + 1;
     }
   }
+  return runs;
+  };
+
+  const finish = (inside: (x: number, z: number) => boolean): Roads => {
+  let hidden = 0, hiddenLength = 0;
+  const pieces = net.pieces.filter(({ name, cls, ids }) => {
+    if (name || cls === 'path' || ids.some((i) => deck[i])) return true;
+    let total = 0, within = 0;
+    for (let i = 1; i < ids.length; i++) {
+      const a = ids[i - 1]!, b = ids[i]!;
+      const length = distance(a, b);
+      for (let s = 0.5; s < length; s++) {
+        total++;
+        if (inside(x[a]! + ((x[b]! - x[a]!) * s) / length, z[a]! + ((z[b]! - z[a]!) * s) / length)) within++;
+      }
+    }
+    if (within <= total / 2) return true;
+    hidden++;
+    hiddenLength += total;
+    return false;
+  });
+  const runs = runsOf(pieces);
 
   // The driving graph: every piece but pedestrian bridges, keeping the largest connected part.
   const drivable = pieces.filter((p) => p.cls !== 'path');
@@ -98,6 +125,7 @@ export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly Bridge
   const report = [
     `roads: ${rows.length} records read, ${lines.length} lines inside the map (${outside} lines outside it, skipped`
       + `${Object.keys(unknown).length ? `; unknown classes skipped: ${JSON.stringify(unknown)}` : ''})`,
+    `roads: ${hidden} unnamed pieces mostly inside a building (${hiddenLength} m, parkade ramps and the like) left out`,
     `roads: ${snapped} loose ends within 5 m of another road joined to it; ${pieces.length} pieces between junctions`,
     `roads: ${(100 * mainLength / total).toFixed(2)}% of ${km(total)} km drivable is one network; `
       + `${dropped.length} disconnected groups (${km(total - mainLength)} km, longest ${km(Math.max(0, ...dropped.map((d) => d[1])))} km) left out of graph.json but still drawn`,
@@ -110,17 +138,19 @@ export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly Bridge
         .map(([name, { length, reason }]) => `${name} ${Math.round(length)} m (${reason})`).join('; '),
   ];
   return { runs, graph, report };
+  };
+  return { streets: runsOf(net.pieces), finish };
 };
 
 /** Adds each run to the tiles it passes through, cut at their borders. */
 export const addRoads = (tiles: TileData[], runs: readonly Run[]) => {
-  for (const { cls, pts, h } of runs) {
+  for (const { cls, pts, h, width = WIDTH[cls], landmark } of runs) {
     const open = new Map<number, { pts: number[]; deck: number[] }>();
     const finish = (index: number) => {
       const line = open.get(index);
       open.delete(index);
       if (!line || line.pts.length < 4) return;
-      tiles[index]!.roads.push({ pts: line.pts, cls, width: WIDTH[cls], ...(h ? { deck: line.deck } : {}) });
+      tiles[index]!.roads.push({ pts: line.pts, cls, width, ...(h ? { deck: line.deck } : {}), ...(landmark ? { landmark } : {}) });
     };
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1]!, b = pts[i]!;

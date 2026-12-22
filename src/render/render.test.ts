@@ -116,7 +116,7 @@ describe('tiles', () => {
     expect(buildings).toBeGreaterThan(48_000);
     // Everything at once, before any culling; the camera sees under half of it.
     expect(triangles).toBeLessThan(3_500_000);
-    expect(buildSkyline(world.skyline)!.index.length / 3).toBeLessThan(100_000);
+    expect(buildSkyline(world.skyline).reduce((n, m) => n + m.index.length / 3, 0)).toBeLessThan(100_000);
   }, 20_000);
 });
 

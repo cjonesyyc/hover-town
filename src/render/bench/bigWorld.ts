@@ -104,5 +104,6 @@ export const createBigWorld = (): World => {
     surfaceAt: (x, z) => (Math.abs(z - riverZ(x)) < RIVER ? Surface.water : Surface.ground),
     // By tile, with one tile of slack for overhang, as a real world would.
     buildingsNear: (x, z, r) => near(x, z, r + 60),
+    decksNear: () => [],
   };
 };

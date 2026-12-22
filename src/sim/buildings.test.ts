@@ -42,6 +42,16 @@ describe('walls', () => {
     }
     expect(bumps).toBeGreaterThan(20);
   });
+  it('being stopped in a narrowing notch is a hit, not a silent stop', () => {
+    // Two walls closing to a point, each so slanted that it is barely hit head on.
+    const p = pilot(town([[{ ring: [-6, -10, -0.2, -60, -40, -60, -40, -10], top: 90 }], [{ ring: [6, -10, 40, -10, 40, -60, 0.2, -60], top: 90 }]]));
+    let previous = groundSpeed(p.heli);
+    p.fly(8, { pitch: 0.15 }, (h) => {
+      if (previous - groundSpeed(h) > 3) expect(p.events.length).toBeGreaterThan(0);
+      previous = groundSpeed(h);
+    });
+    expect(p.heli.pos.z).toBeGreaterThan(-60);
+  });
   it('a moderate bump bounces and hurts in proportion; top speed is a crash', () => {
     const world = town([[{ ring: rect(-50, -40, 50, -20), top: 100 }]]);
     const bump = (pitch: number) => {

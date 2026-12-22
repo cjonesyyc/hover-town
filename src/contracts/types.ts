@@ -33,6 +33,8 @@ export interface RoadLine {
   width: number;
   /** Bridges only: deck height per point, world y in decimetres. Without it the road lies on the ground. */
   deck?: number[];
+  /** Key in places, when this bridge is drawn by hand. It stays solid along `deck`. */
+  landmark?: string;
 }
 export type AreaKind = 'water' | 'park' | 'rail' | 'residential' | 'commercial' | 'industrial';
 /**
@@ -47,6 +49,8 @@ export interface TileData {
   areas: { kind: AreaKind; ring: Ring; holes?: Ring[] }[];
   /** Flat [x,z,…] decimetres from the tile's NW corner. */
   trees: number[];
+  /** Bridge piers. Not in the files: `addPiers` works them out while the world loads. Draw them from here. */
+  piers?: Building[];
 }
 export interface RoadGraph {
   /** Flat [x,z,…] world metres. */
@@ -64,6 +68,8 @@ export interface Place {
   pos: Vec3;
   /** Metres. For hospital and base: the landing area. */
   radius: number;
+  /** Base only: the way the helicopter faces when it appears there, in radians. North when missing. */
+  heading?: number;
 }
 
 /** public/world/manifest.json */
@@ -77,6 +83,13 @@ export interface Manifest {
   /** Source dataset ID to the date its data was last updated (YYYY-MM-DD). */
   sources: Record<string, string>;
 }
+
+/**
+ * One straight, solid piece of bridge. `a` and `b` are the middle of the road surface at each end; the
+ * slab is `width` across and reaches DECK_THICKNESS below that surface. Near its ends it may sink into the bank.
+ */
+export interface DeckSpan { a: Vec3; b: Vec3; width: number }
+export const DECK_THICKNESS = 1;
 
 export const Surface = { ground: 0, water: 1, grass: 2, paved: 3, rail: 4 } as const;
 export type SurfaceType = (typeof Surface)[keyof typeof Surface];
@@ -99,8 +112,10 @@ export interface World {
   heightAt(x: number, z: number): number;
   /** What lies at ground level. Under a bridge that is the water, not the road. */
   surfaceAt(x: number, z: number): SurfaceType;
-  /** Buildings whose outline may be within r metres. Can include extras, never misses one. */
+  /** Buildings and bridge piers (negative IDs) whose outline may be within r metres. Can include extras, never misses one. */
   buildingsNear(x: number, z: number, r: number): readonly PlacedBuilding[];
+  /** Bridge pieces that may be within r metres. Can include extras, never misses one. */
+  decksNear(x: number, z: number, r: number): readonly DeckSpan[];
 }
 
 // ---------- Simulation ----------

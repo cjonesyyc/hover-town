@@ -48,6 +48,36 @@ describe('chase camera', () => {
     expect(tested).toBeGreaterThan(10_000);
     expect(pulledIn).toBeGreaterThan(100);
   });
+  it('glides round a pier that comes between it and the helicopter', () => {
+    const pier = [100, 60, 114, 60, 114, 140, 100, 140];
+    const world = withBuilding([{ ring: pier, top: 120 }]);
+    const o = createObstacles(world);
+    const chase = createChase(world, o);
+    let was: { x: number; y: number; z: number } | null = null, nearest = Infinity, biggest = 0;
+    // Sideways past the pier at 8 m/s with the nose north, so the pier crosses the view behind the helicopter.
+    for (let x = -30; x < 50; x += 8 / 60) {
+      o.gather(x, 0);
+      const c = chase.update({ ...still, x, y: 5, speed: 8, above: 3.5 }, 1 / 60);
+      expect(o.blocked(c.x, c.y, c.z, 0.7)).toBe(false);
+      nearest = Math.min(nearest, Math.hypot(c.x - x, c.y - 5, c.z));
+      if (was) biggest = Math.max(biggest, Math.hypot(c.x - x - was.x, c.y - was.y, c.z - was.z));
+      was = { x: c.x - x, y: c.y, z: c.z };
+    }
+    expect(nearest).toBeGreaterThan(6);
+    expect(biggest).toBeLessThan(1);
+  });
+  it('opens looking up, and only until the helicopter moves', () => {
+    const world = withBuilding([]);
+    const o = createObstacles(world);
+    o.gather(0, 0);
+    const chase = createChase(world, o);
+    const rise = (c: { y: number; lookY: number }) => c.lookY - c.y;
+    chase.open();
+    for (let i = 0; i < 300; i++) expect(rise(chase.update({ ...still, y: 30, above: 28 }, 1 / 60))).toBeGreaterThan(0);
+    let c = chase.update({ ...still, y: 30, above: 28, speed: 10 }, 1 / 60);
+    for (let i = 0; i < 600; i++) c = chase.update({ ...still, y: 30, above: 28 }, 1 / 60);
+    expect(rise(c)).toBeLessThan(-2);
+  });
   it('follows a turn late, then catches up, and widens at speed', () => {
     const world = withBuilding([]);
     const o = createObstacles(world);

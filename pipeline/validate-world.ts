@@ -3,11 +3,15 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { tileOrigin, WORLD_BOUNDS } from '../src/contracts/coords.ts';
-import { Surface, type Manifest, type Place, type PlacedBuilding, type RoadGraph, type TileData } from '../src/contracts/types.ts';
-import { area, boxOf, inRing, ringDistance } from './lib/geo.ts';
+import { deckSpans } from '../src/contracts/coords.ts';
+import { DECK_THICKNESS, Surface, type DeckSpan, type Manifest, type Place, type PlacedBuilding, type RoadGraph, type TileData } from '../src/contracts/types.ts';
+import { area, boxOf, inPolygon, inRing, ringDistance, type Polygon } from './lib/geo.ts';
+import { Grid } from './lib/spatial.ts';
+import { loadPlus15Rows, nearMap, polygonsOf } from './sources.ts';
 import { hashOf, skylineOf, WORLD_FILES } from './manifest.ts';
 import { MAX_TREES } from './land.ts';
-import { BASE_MARGIN, MAX_SLOPE, PAD_MARGIN, worldRings } from './places.ts';
+import { TUBE_HEIGHT } from './peace.ts';
+import { BASE_MARGIN, MAX_SLOPE, PAD_MARGIN, VIEW_HEIGHT, VIEW_REACH, viewBlocked, worldRings } from './places.ts';
 import { GRID_W, heightSampler } from './terrain.ts';
 
 const MIN_CONNECTED = 0.95;
@@ -15,6 +19,154 @@ const MIN_CONNECTED = 0.95;
 const BUDGET = 15e6;
 
 type Check = (passed: boolean, text: string) => void;
+
+/** A skywalk's street needs this much air (m), or the span's posted clearance if that is lower. */
+const STREET_CLEARANCE = 4.5;
+/** A deck this close to the ground is the road itself (m). */
+const AT_GRADE = 0.7;
+
+/** Streets under Plus 15 spans are open, and no bridge deck hangs low across a street. */
+const checkStreets = async (tiles: readonly TileData[], heightAt: (x: number, z: number) => number, check: Check) => {
+  const walks = new Grid<{ polygon: Polygon; need: number; name: string }>(100);
+  for (const row of await loadPlus15Rows()) {
+    const posted = Number.parseFloat(row.posted_clearance ?? '');
+    for (const polygon of polygonsOf(row.polygon).filter(nearMap)) {
+      walks.add(boxOf(polygon.outer), { polygon, need: Math.min(STREET_CLEARANCE, posted > 0 ? posted : STREET_CLEARANCE), name: row.bridge_name ?? '' });
+    }
+  }
+  const buildings = new Grid<{ polygon: Polygon; bottom: number; top: number; id: number }>(50);
+  const decks = new Grid<DeckSpan>(50);
+  for (const tile of tiles) {
+    const { ox, oz } = tileOrigin(tile.ix, tile.iz);
+    const place = (r: number[]) => r.map((v, i) => v / 10 + (i % 2 ? oz : ox));
+    for (const b of tile.buildings) {
+      for (const p of b.parts) {
+        const polygon = { outer: place(p.ring), holes: (p.holes ?? []).map(place) };
+        buildings.add(boxOf(polygon.outer), { polygon, bottom: p.bottom === undefined ? -Infinity : p.bottom / 10, top: p.top / 10, id: b.id });
+      }
+    }
+    for (const span of deckSpans(tile)) {
+      const { a, b } = span;
+      decks.add({ minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) }, span);
+    }
+  }
+  const blocked = new Map<string, number>();
+  const low = new Set<string>();
+  const covered = new Map<number, number>();
+  let checked = 0;
+  for (const tile of tiles) {
+    const { ox, oz } = tileOrigin(tile.ix, tile.iz);
+    for (const { pts, deck, cls, width } of tile.roads) {
+      if (deck || cls === 'path') continue;
+      for (let i = 2; i < pts.length; i += 2) {
+        const ax = ox + pts[i - 2]! / 10, az = oz + pts[i - 1]! / 10, bx = ox + pts[i]! / 10, bz = oz + pts[i + 1]! / 10;
+        const length = Math.hypot(bx - ax, bz - az);
+        if (!length) continue;
+        const ux = (bx - ax) / length, uz = (bz - az) / length;
+        for (let d = 0.25; d < length; d += 0.5) {
+          const x = ax + ux * d, z = az + uz * d, ground = heightAt(x, z);
+          const here = { minX: x, maxX: x, minZ: z, maxZ: z };
+          // What stands on the centreline at all, for the list of streets that run through buildings.
+          for (const b of buildings.near(here)) {
+            if (b.bottom - ground < 3.3 && b.top - ground > 0.5 && inPolygon(b.polygon, x, z)) covered.set(b.id, (covered.get(b.id) ?? 0) + 0.5);
+          }
+          for (const walk of walks.near(here)) {
+            if (!inPolygon(walk.polygon, x, z)) continue;
+            checked++;
+            for (let off = -width / 2 + 0.25; off <= width / 2 - 0.25; off += 0.5) {
+              const px = x - uz * off, pz = z + ux * off, floor = heightAt(px, pz);
+              for (const b of buildings.near({ minX: px, maxX: px, minZ: pz, maxZ: pz })) {
+                if (b.bottom - floor < walk.need - 0.15 && b.top - floor > 0.3 && inPolygon(b.polygon, px, pz)) {
+                  blocked.set(`${b.id} under ${walk.name} at ${x.toFixed(0)},${z.toFixed(0)}`, b.bottom - floor);
+                }
+              }
+            }
+          }
+        }
+        // Decks crossing this piece of street.
+        const box = { minX: Math.min(ax, bx), maxX: Math.max(ax, bx), minZ: Math.min(az, bz), maxZ: Math.max(az, bz) };
+        for (const { a, b } of decks.near(box)) {
+          const sx = b.x - a.x, sz = b.z - a.z, cross = (bx - ax) * sz - (bz - az) * sx;
+          if (!cross) continue;
+          const t = ((a.x - ax) * sz - (a.z - az) * sx) / cross;
+          const u = ((a.x - ax) * (bz - az) - (a.z - az) * (bx - ax)) / cross;
+          if (t < -0.001 || t > 1.001 || u < -0.001 || u > 1.001) continue;
+          const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+          const above = a.y + (b.y - a.y) * u - heightAt(x, z);
+          if (above > AT_GRADE && above - DECK_THICKNESS < STREET_CLEARANCE - 0.15) low.add(`${x.toFixed(0)},${z.toFixed(0)} deck ${above.toFixed(1)} m up`);
+        }
+      }
+    }
+  }
+  check(checked > 100 && blocked.size === 0,
+    `streets under Plus 15 spans are open: ${(checked / 2).toFixed(0)} m of centreline checked, ${blocked.size} obstructions`);
+  for (const [line, bottom] of [...blocked].slice(0, 15)) console.log(`      ${line} (bottom ${bottom === -Infinity ? 'ground' : bottom.toFixed(1)})`);
+  check(low.size === 0, `no bridge deck crosses a street with less than ${STREET_CLEARANCE} m of air (${low.size})`);
+  for (const line of [...low].slice(0, 15)) console.log(`      ${line}`);
+  const through = [...covered].filter(([, m]) => m >= 5).sort((a, b) => b[1] - a[1]);
+  console.log(`      streets still running into or through buildings: ${Math.round([...covered.values()].reduce((a, b) => a + b, 0))} m `
+    + `in ${covered.size} buildings; 5 m or more: ${through.map(([id, m]) => `${id} ${Math.round(m)} m`).join(', ')}`);
+};
+
+/** The tower as src/render/mesh/landmarks.ts draws it: world y to radius (m), for what is slim. */
+const SHAFT_RADIUS = 7.5;
+const POD_FROM = 150;
+
+/** Only the slim shaft and the podium may reach the ground under the Calgary Tower's pod. */
+const checkCalgaryTower = (buildings: readonly PlacedBuilding[], places: readonly Place[], check: Check) => {
+  const found = buildings.find((p) => p.b.landmark === 'calgary-tower')!;
+  const { pos } = places.find((p) => p.key === 'calgary-tower')!;
+  const base = found.b.base / 10;
+  let wide = 0, shaft = 0;
+  for (const [i, ring] of worldRings(found).entries()) {
+    const { top, bottom } = found.b.parts[i]!;
+    const low = bottom === undefined ? base : bottom / 10;
+    // The podium's roofs stay under 30 m; above that only the shaft stands until the pod flares out.
+    if (top / 10 - base < 30 || low >= POD_FROM) continue;
+    let radius = 0;
+    for (let k = 0; k < ring.length; k += 2) radius = Math.max(radius, Math.hypot(ring[k]! - pos.x, ring[k + 1]! - pos.z));
+    if (radius > SHAFT_RADIUS) wide++;
+    else if (top / 10 >= POD_FROM) shaft++;
+  }
+  check(wide === 0 && shaft > 0,
+    `Calgary Tower: below ${POD_FROM} m only the shaft (radius ${SHAFT_RADIUS} m) and podium are solid (${wide} wider parts), and it reaches the pod`);
+};
+
+/** The tube is solid from the deck surface to its roof, along the whole deck and across its width. */
+const checkPeaceTube = (tiles: readonly TileData[], check: Check) => {
+  const tube: { ring: number[]; top: number; bottom: number }[] = [];
+  const deck: { a: [number, number, number]; b: [number, number, number]; width: number }[] = [];
+  for (const tile of tiles) {
+    const { ox, oz } = tileOrigin(tile.ix, tile.iz);
+    const place = (r: number[]) => r.map((v, i) => v / 10 + (i % 2 ? oz : ox));
+    for (const b of tile.buildings) {
+      if (b.landmark !== 'peace-bridge') continue;
+      for (const p of b.parts) tube.push({ ring: place(p.ring), top: p.top / 10, bottom: (p.bottom ?? -1e6) / 10 });
+    }
+    for (const r of tile.roads) {
+      if (r.landmark !== 'peace-bridge') continue;
+      const at = (i: number): [number, number, number] => [ox + r.pts[i * 2]! / 10, r.deck![i]! / 10, oz + r.pts[i * 2 + 1]! / 10];
+      for (let i = 1; i < r.deck!.length; i++) deck.push({ a: at(i - 1), b: at(i), width: r.width });
+    }
+  }
+  let samples = 0, holes = 0;
+  for (const { a, b, width } of deck) {
+    const length = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    for (let d = 0.1; d < length; d += 0.25) {
+      for (const off of [-width / 2 + 0.2, 0, width / 2 - 0.2]) {
+        const x = a[0] + ((b[0] - a[0]) * d) / length - ((b[2] - a[2]) / length) * off;
+        const z = a[2] + ((b[2] - a[2]) * d) / length + ((b[0] - a[0]) / length) * off;
+        const surface = a[1] + ((b[1] - a[1]) * d) / length;
+        samples++;
+        // At the very ends the deck line and the tube may differ by the rounding of one decimetre.
+        if (!tube.some((p) => inRing(p.ring, x, z) && p.bottom <= surface + 0.15 && p.bottom > surface - 0.6
+          && Math.abs(p.top - surface - TUBE_HEIGHT) < 0.5)) holes++;
+      }
+    }
+  }
+  check(samples > 1000 && holes <= samples * 0.002,
+    `Peace Bridge: ${tube.length} solid pieces from the deck to ${TUBE_HEIGHT} m above it (${holes} of ${samples} samples uncovered)`);
+};
 
 export const checkRoadsAndPlaces = async (
   dir: string, tiles: readonly TileData[], heights: Uint16Array, surface: Uint8Array, check: Check,
@@ -94,6 +246,8 @@ export const checkRoadsAndPlaces = async (
   }
   check(wet > 100 && dry <= 0.02 * (wet + dry), `bridges over water: ${wet} deck points at least 1 m up with water below, ${dry} lower`);
 
+  await checkStreets(tiles, heightAt, check);
+
   // Places.
   const buildings = tiles.flatMap((t) => t.buildings.map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));
   const rings = buildings.flatMap((p) => worldRings(p)).map((ring) => ({ ring, box: boxOf(ring) }));
@@ -126,6 +280,19 @@ export const checkRoadsAndPlaces = async (
     check(!blocked && !overhead && !wooded && !wetPoints && high - low <= MAX_SLOPE,
       `${kind} "${name}" at x ${pos.x}, z ${pos.z}: radius ${radius} m, slope ${(high - low).toFixed(1)} m, no building within ${reach} m, no trees, water or deck`);
   }
+
+  const base = places.find((p) => p.kind === 'base')!;
+  const byPlace = new Grid<PlacedBuilding>(100);
+  for (const building of buildings) byPlace.add(boxOf(worldRings(building).flat()), building);
+  check(base.heading !== undefined && !viewBlocked(byPlace, base.pos.x, base.pos.z, base.pos.y, base.heading),
+    `opening view from the base, heading ${((base.heading ?? 0) * 180 / Math.PI).toFixed(0)}°, is clear for ${VIEW_REACH} m at ${VIEW_HEIGHT} m up`);
+  const peace = tiles.flatMap((t) => t.roads.filter((r) => r.landmark === 'peace-bridge').map((r) => ({ r, ...tileOrigin(t.ix, t.iz) })));
+  const span = peace.reduce((sum, { r }) => sum + r.pts.reduce((s, _, i) => (i < 2 || i % 2 ? s : s + Math.hypot(r.pts[i]! - r.pts[i - 2]!, r.pts[i + 1]! - r.pts[i - 1]!) / 10), 0), 0);
+  check(span > 115 && span < 160 && peace.every(({ r }) => r.cls === 'path' && r.deck?.length === r.pts.length / 2),
+    `the Peace Bridge is a ${span.toFixed(0)} m path deck`);
+
+  checkCalgaryTower(buildings, places, check);
+  checkPeaceTube(tiles, check);
 
   // Skyline and manifest.
   check(JSON.stringify(skyline) === JSON.stringify(skylineOf(tiles)), `skyline.json holds the ${skyline.length} buildings over 30 m`);

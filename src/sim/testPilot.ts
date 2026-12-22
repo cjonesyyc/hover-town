@@ -36,6 +36,7 @@ export const landscape = (heightAt: (x: number, z: number) => number, size = 500
   places: [{ key: 'base', name: 'Base', kind: 'base', pos: { x: 0, y: heightAt(0, 0), z: 0 }, radius: 15 }],
   surfaceAt: () => 0,
   buildingsNear: () => [],
+  decksNear: () => [],
   heightAt,
 });
 
@@ -58,3 +59,14 @@ export const town = (buildings: Block[][], base: World = landscape(() => 0)): Wo
 };
 /** How often an event happened. */
 export const count = (events: readonly GameEvent[], t: GameEvent['t']) => events.filter((e) => e.t === t).length;
+
+/** The same world with a bridge through these [x, y, z] points, one solid piece between each two. */
+export const withBridge = (world: World, points: [number, number, number][], width = 12): World => {
+  const at = ([x, y, z]: [number, number, number]) => ({ x, y, z });
+  const spans = points.slice(1).map((p, i) => ({ a: at(points[i]!), b: at(p), width }));
+  return { ...world, decksNear: () => spans };
+};
+/** Moves the start of the game to a point. */
+export const startingAt = (world: World, x: number, z: number, heading?: number): World => ({
+  ...world, places: [{ key: 'base', name: 'Base', kind: 'base', pos: { x, y: 0, z }, radius: 0, ...(heading === undefined ? {} : { heading }) }],
+});

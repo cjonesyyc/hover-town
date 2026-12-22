@@ -1,20 +1,24 @@
 import * as THREE from 'three';
-import { Surface, TILE_SIZE, tileOrigin } from '../contracts/index.ts';
+import { TILE_SIZE, tileOrigin } from '../contracts/index.ts';
 import type { RoadLine, TileData, World } from '../contracts/index.ts';
-import { FOG_END, light, TREES_END } from './look.ts';
+import { FOG_END, TREES_END } from './look.ts';
 import { groundMaterial, skylineMaterial, solidMaterial, treeMaterial } from './materials.ts';
-import { layerIndex } from './mesh/layers.ts';
 import type { GroundJob } from './mesh/paint.ts';
 import { WorkerPool } from './mesh/pool.ts';
-import { CELL, GRID, terrainIndex } from './mesh/terrain.ts';
+import { CELL, FULL_INDEX, GRID, terrainIndex } from './mesh/terrain.ts';
+import { createUrbanMap } from './mesh/urban.ts';
 import type { Job, Result } from './mesh/worker.ts';
-import { MeshWriter, type MeshData } from './mesh/writer.ts';
+import type { MeshData } from './mesh/writer.ts';
+import { createPads, createSurroundings } from './surroundings.ts';
 import { createFacades, createTreeSprites } from './textures.ts';
 
 const LOAD_WITHIN = FOG_END + 150;
 const DROP_BEYOND = LOAD_WITHIN + 300;
 /** Re-sort tiles after the camera has moved this far, metres. */
 const RESORT = 20;
+/** Beyond this, terrain is drawn with the coarse mesh. Metres. */
+const FULL_TERRAIN = 700;
+const DROPS_PER_FRAME = 2;
 const SHARP_TILES = 9;
 const FAR_SIZE = 256;
 const NEAR_SIZE = 1024;
@@ -24,13 +28,17 @@ interface Slot {
   readonly iz: number;
   readonly ox: number;
   readonly oz: number;
-  /** From the camera to the nearest point and to the centre of the tile. */
+  /** From the camera to the nearest point of the tile. */
   edge: number;
-  centre: number;
+  /** The same from the camera or, while `update` names a next place, from there if that is nearer. */
+  need: number;
+  /** Nearest to the camera first, then nearest to the next place. */
+  order: number;
   state: 'empty' | 'building' | 'ready';
   sharp: 'no' | 'painting' | 'yes';
   group: THREE.Group | null;
   trees: THREE.Mesh | null;
+  land: THREE.BufferGeometry | null;
   material: THREE.ShaderMaterial | null;
   far: THREE.Texture | null;
   near: THREE.Texture | null;
@@ -54,42 +62,15 @@ const solidGeometry = ({ position, uv, tint, index, box }: MeshData): THREE.Buff
   bound(g, box);
   return g;
 };
+/** Full terrain near the camera, coarse further off. */
+const detail = (s: Slot) => {
+  if (!s.land) return;
+  if (s.edge < FULL_TERRAIN) s.land.setDrawRange(0, FULL_INDEX);
+  else s.land.setDrawRange(FULL_INDEX, Infinity);
+};
 const bound = (g: THREE.BufferGeometry, box: readonly number[]) => {
   g.boundingBox = new THREE.Box3().setFromArray([...box]);
   g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
-};
-
-/** Prairie beyond the map: each border height carries straight on, as World.heightAt does. */
-const createApron = (world: World): MeshData | null => {
-  const { minX, maxX, minZ, maxZ } = world.bounds;
-  const REACH = 9000;
-  const out = new MeshWriter();
-  const lit = light(0, 1, 0);
-  const vert = (x: number, z: number, wet: boolean) => {
-    const y = world.heightAt(x, z);
-    return wet
-      ? out.vert(x, y, z, x / 50, z / 50, [60, 196, 228], 0.95, layerIndex.plain)
-      : out.vert(x, y, z, x / 50, z / 50, [255, 252, 246], lit, layerIndex.field);
-  };
-  const strip = (x0: number, z0: number, x1: number, z1: number, dx: number, dz: number) => {
-    const wet = world.surfaceAt((x0 + x1) / 2 - Math.sign(dx), (z0 + z1) / 2 - Math.sign(dz)) === Surface.water;
-    out.quad(vert(x0, z0, wet), vert(x1, z1, wet), vert(x1 + dx, z1 + dz, wet), vert(x0 + dx, z0 + dz, wet));
-  };
-  for (let x = minX; x < maxX; x += CELL) {
-    strip(x, minZ, x + CELL, minZ, 0, -REACH);
-    strip(x + CELL, maxZ, x, maxZ, 0, REACH);
-  }
-  for (let z = minZ; z < maxZ; z += CELL) {
-    strip(minX, z + CELL, minX, z, -REACH, 0);
-    strip(maxX, z, maxX, z + CELL, REACH, 0);
-  }
-  for (const [x, z, dx, dz] of [[minX, minZ, -REACH, -REACH], [maxX, maxZ, REACH, REACH]] as const) {
-    out.quad(vert(x, z, false), vert(x, z + dz, false), vert(x + dx, z + dz, false), vert(x + dx, z, false));
-  }
-  for (const [x, z, dx, dz] of [[maxX, minZ, REACH, -REACH], [minX, maxZ, -REACH, REACH]] as const) {
-    out.quad(vert(x, z, false), vert(x + dx, z, false), vert(x + dx, z + dz, false), vert(x, z + dz, false));
-  }
-  return out.finish();
 };
 
 /** Two standing quads crossing at the root, one unit wide and high. */
@@ -97,17 +78,22 @@ const TREE_POSITION = new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 
 const TREE_UV = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1]);
 const TREE_INDEX = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
 
-export interface BuildTimes { tiles: number; build: number; buildMax: number; paint: number; paints: number; prepareMax: number; installMax: number }
+/** Milliseconds, except `missing`: the most tiles that were ever inside the fog's end without being built. */
+export interface BuildTimes { tiles: number; build: number; buildMax: number; paint: number; paints: number; prepareMax: number; installMax: number; sortMax: number; missing: number }
+
+const edgeOf = (s: Slot, x: number, z: number) => Math.hypot(Math.max(s.ox - x, 0, x - s.ox - TILE_SIZE), Math.max(s.oz - z, 0, z - s.oz - TILE_SIZE));
+const centreOf = (s: Slot, x: number, z: number) => Math.hypot(s.ox + TILE_SIZE / 2 - x, s.oz + TILE_SIZE / 2 - z);
 
 /** Builds, shows and drops tiles around the camera. Geometry and painting happen in workers. */
 export class Tiles {
   readonly group = new THREE.Group();
-  readonly times: BuildTimes = { tiles: 0, build: 0, buildMax: 0, paint: 0, paints: 0, prepareMax: 0, installMax: 0 };
+  readonly times: BuildTimes = { tiles: 0, build: 0, buildMax: 0, paint: 0, paints: 0, prepareMax: 0, installMax: 0, sortMax: 0, missing: 0 };
   private readonly world: World;
   private readonly pool = new WorkerPool();
   private readonly slots: Slot[];
   private readonly byKey = new Map<string, Slot>();
   private readonly solid: THREE.ShaderMaterial;
+  private readonly pads: THREE.ShaderMaterial;
   private readonly tree: THREE.ShaderMaterial;
   private readonly distant = skylineMaterial();
   private readonly facades = createFacades();
@@ -115,12 +101,14 @@ export class Tiles {
   private readonly time: THREE.IUniform<number>;
   private readonly index = terrainIndex();
   private readonly fixed: THREE.BufferGeometry[] = [];
+  private readonly skyline: THREE.Mesh[] = [];
   /** Finished work waiting for a frame to be shown in. */
   private readonly finished: (() => void)[] = [];
   /** Meshes drawn once wherever they are, so their buffers reach the graphics card one tile at a time. */
   private readonly fresh: THREE.Object3D[] = [];
   private waiters: { resolve: () => void; reject: (e: unknown) => void }[] = [];
   private skylineBusy = true;
+  private next: { x: number; z: number } | null = null;
   private atX = Infinity;
   private atZ = Infinity;
   /** Jobs being gathered or built; never more than there are workers. */
@@ -131,30 +119,49 @@ export class Tiles {
     this.world = world;
     this.time = time;
     this.solid = solidMaterial(this.facades);
+    // Drawn on top of the ground they lie on, whatever its slope.
+    this.pads = solidMaterial(this.facades);
+    this.pads.polygonOffset = true;
+    this.pads.polygonOffsetFactor = -2;
+    this.pads.polygonOffsetUnits = -8;
     this.tree = treeMaterial(this.sprites);
     this.slots = world.tiles.map(({ ix, iz }) => ({
-      ix, iz, ...tileOrigin(ix, iz), edge: 0, centre: 0, state: 'empty', sharp: 'no',
-      group: null, trees: null, material: null, far: null, near: null,
+      ix, iz, ...tileOrigin(ix, iz), edge: 0, need: 0, order: 0, state: 'empty', sharp: 'no',
+      group: null, trees: null, land: null, material: null, far: null, near: null,
     }));
     for (const s of this.slots) this.byKey.set(`${s.ix}_${s.iz}`, s);
-    const apron = createApron(world);
-    if (apron) this.addFixed(solidGeometry(apron), this.solid);
+    for (const side of createSurroundings(world)) this.addFixed(solidGeometry(side), this.solid);
+    const pads = createPads(world);
+    if (pads) this.addFixed(solidGeometry(pads), this.pads);
     this.start({ type: 'skyline', skyline: world.skyline }, [], ({ skyline }) => {
-      if (skyline) {
+      for (const { position, index, box } of skyline ?? []) {
         const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(skyline.position, 3));
-        g.setIndex(new THREE.BufferAttribute(skyline.index, 1));
-        this.addFixed(g, this.distant);
+        g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+        g.setIndex(new THREE.BufferAttribute(index, 1));
+        bound(g, box);
+        this.skyline.push(this.addFixed(g, this.distant));
       }
+      this.farthest(this.atX, this.atZ);
       this.skylineBusy = false;
     });
   }
 
-  /** Call once per frame with the camera position. */
-  update(x: number, z: number): void {
+  /** Call once per frame with the camera position, and with the place it is about to jump to if that is known. */
+  update(x: number, z: number, next: { x: number; z: number } | null = null): void {
     for (const o of this.fresh) o.frustumCulled = true;
     this.fresh.length = 0;
-    if (Math.abs(x - this.atX) + Math.abs(z - this.atZ) > RESORT) this.sort(x, z);
+    if (next !== this.next || Math.abs(x - this.atX) + Math.abs(z - this.atZ) > RESORT) {
+      this.next = next;
+      const t0 = performance.now();
+      this.sort(x, z);
+      this.times.sortMax = Math.max(this.times.sortMax, performance.now() - t0);
+      let missing = 0;
+      for (const s of this.slots) if (s.edge < FOG_END && s.state !== 'ready') missing++;
+      this.times.missing = Math.max(this.times.missing, missing);
+    }
+    // A few at a time: after a jump the whole old neighbourhood goes at once.
+    let drops = 0;
+    for (const s of this.slots) if (s.state === 'ready' && s.need > DROP_BEYOND && drops++ < DROPS_PER_FRAME) this.drop(s);
     const show = this.finished.shift();
     if (show) {
       const t0 = performance.now();
@@ -182,36 +189,50 @@ export class Tiles {
     this.pool.dispose();
     for (const s of this.slots) this.drop(s);
     for (const g of this.fixed) g.dispose();
-    for (const d of [this.solid, this.tree, this.distant, this.facades, this.sprites]) d.dispose();
+    for (const d of [this.solid, this.pads, this.tree, this.distant, this.facades, this.sprites]) d.dispose();
   }
 
-  private addFixed(g: THREE.BufferGeometry, material: THREE.Material): void {
+  private addFixed(g: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
     const mesh = new THREE.Mesh(g, material);
     mesh.frustumCulled = false;
+    this.fresh.push(mesh);
     mesh.matrixAutoUpdate = false;
     this.fixed.push(g);
     this.group.add(mesh);
+    return mesh;
+  }
+  /** Hides skyline blocks that lie wholly inside the fog's end: their tiles draw them. */
+  private farthest(x: number, z: number): void {
+    for (const m of this.skyline) {
+      const { min, max } = m.geometry.boundingBox!;
+      m.visible = Math.hypot(Math.max(x - min.x, max.x - x), Math.max(z - min.z, max.z - z)) > FOG_END - RESORT * 2;
+    }
   }
 
   private sort(x: number, z: number): void {
     this.atX = x;
     this.atZ = z;
     for (const s of this.slots) {
-      s.edge = Math.hypot(Math.max(s.ox - x, 0, x - s.ox - TILE_SIZE), Math.max(s.oz - z, 0, z - s.oz - TILE_SIZE));
-      s.centre = Math.hypot(s.ox + TILE_SIZE / 2 - x, s.oz + TILE_SIZE / 2 - z);
+      s.need = s.edge = edgeOf(s, x, z);
+      s.order = centreOf(s, x, z);
+      if (!this.next) continue;
+      s.need = Math.min(s.edge, edgeOf(s, this.next.x, this.next.z));
+      if (s.edge > LOAD_WITHIN) s.order = 1e5 + centreOf(s, this.next.x, this.next.z);
     }
-    this.slots.sort((a, b) => a.centre - b.centre || a.iz - b.iz || a.ix - b.ix);
+    this.slots.sort((a, b) => a.order - b.order || a.iz - b.iz || a.ix - b.ix);
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
-      if (s.edge > DROP_BEYOND) this.drop(s);
       // Keep a sharp ground a little longer than needed so it does not flip back and forth.
-      else if (i >= SHARP_TILES + 7) this.blur(s);
+      if (i >= SHARP_TILES + 7) this.blur(s);
+      if (s.group) s.group.visible = s.edge < DROP_BEYOND;
       if (s.trees) s.trees.visible = s.edge < TREES_END;
+      detail(s);
     }
+    this.farthest(x, z);
   }
 
   private wanted(s: Slot, i: number): 'tile' | 'sharp' | null {
-    if (s.edge > LOAD_WITHIN) return null;
+    if (s.need > LOAD_WITHIN) return null;
     if (s.state === 'empty') return 'tile';
     return i < SHARP_TILES && s.state === 'ready' && s.sharp === 'no' ? 'sharp' : null;
   }
@@ -263,7 +284,7 @@ export class Tiles {
       if (this.disposed) return;
       const t0 = performance.now();
       const nearby = others.flatMap((o) => reachingRoads(o, (o.ix - s.ix) * TILE_SIZE * 10, (o.iz - s.iz) * TILE_SIZE * 10));
-      next(tile, { ix: s.ix, iz: s.iz, areas: tile.areas, roads: tile.roads, nearby });
+      next(tile, { ix: s.ix, iz: s.iz, areas: tile.areas, roads: tile.roads, nearby, urban: createUrbanMap([tile, ...others])(s.ix, s.iz) });
       this.times.prepareMax = Math.max(this.times.prepareMax, performance.now() - t0);
     } catch (e) {
       this.fail(e);
@@ -295,7 +316,7 @@ export class Tiles {
   private show(s: Slot, { mesh, ground }: Result): void {
     if (!mesh || !ground) return;
     // The camera may have left while this was being built.
-    if (s.edge > DROP_BEYOND) { s.state = 'empty'; return; }
+    if (s.need > DROP_BEYOND) { s.state = 'empty'; return; }
     const group = new THREE.Group();
     group.position.set(s.ox, 0, s.oz);
     const add = (g: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh => {
@@ -311,6 +332,8 @@ export class Tiles {
     land.setAttribute('shade', new THREE.BufferAttribute(mesh.terrain.shade, 1, true));
     land.setIndex(new THREE.BufferAttribute(this.index.slice(), 1));
     bound(land, [0, mesh.terrain.minY, 0, TILE_SIZE, mesh.terrain.maxY, TILE_SIZE]);
+    s.land = land;
+    detail(s);
     s.far = groundTexture(ground, FAR_SIZE);
     s.material = groundMaterial(s.far, this.time);
     add(land, s.material);
@@ -349,7 +372,7 @@ export class Tiles {
     }
     s.material?.dispose();
     s.far?.dispose();
-    s.group = s.trees = s.material = s.far = null;
+    s.group = s.trees = s.land = s.material = s.far = null;
     s.state = 'empty';
   }
 }

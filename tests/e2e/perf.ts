@@ -7,7 +7,7 @@ import type { Game } from './realPage.ts';
 import { steer, type Goal } from './pilot.ts';
 import { launch, open, serve } from './harness.ts';
 import { createSim } from '../../src/sim/index.ts';
-import { loadWorldFromDisk } from './world.ts';
+import { loadWorldFromDisk } from '../../src/world/disk.ts';
 
 const seconds = Number(process.argv[2] ?? 8);
 const size = { width: 1920, height: 1080 };

@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { groundSpeed, landscape, pilot, speedOf } from './testPilot.ts';
+import { MAGPIE } from './tuning.ts';
 
 const flat = landscape(() => 0);
 
 describe('climbing', () => {
-  it('climbs at 10 m/s and descends at 8 m/s', () => {
+  it('climbs and descends at the tuned speeds', () => {
     const p = pilot(flat);
-    expect(p.fly(3, { lift: 1 }).vel.y).toBeCloseTo(10, 0);
+    expect(p.fly(3, { lift: 1 }).vel.y).toBeCloseTo(MAGPIE.climbSpeed, 0);
     p.fly(10, { lift: 1 });
-    expect(p.fly(3, { lift: -1 }).vel.y).toBeCloseTo(-8, 0);
+    expect(p.fly(3, { lift: -1 }).vel.y).toBeCloseTo(-MAGPIE.descendSpeed, 0);
   });
   it('holds its height after release, also at speed', () => {
     const p = pilot(flat);

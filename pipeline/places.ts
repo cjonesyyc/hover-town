@@ -3,7 +3,8 @@ import { tileOrigin, WORLD_BOUNDS } from '../src/contracts/coords.ts';
 import type { Place, PlacedBuilding, TileData } from '../src/contracts/types.ts';
 import { area, boxOf, centroid, inRing, insidePoints, ringDistance, type Polygon } from './lib/geo.ts';
 import { Grid } from './lib/spatial.ts';
-import { polygonsOf, type BridgeRow, type CommunityRow, wktPolygons } from './sources.ts';
+import type { Run } from './roads.ts';
+import { polygonsOf, type CommunityRow } from './sources.ts';
 
 export const BASE_RADIUS = 20;
 export const PAD_RADIUS = 15;
@@ -14,8 +15,13 @@ export const PAD_MARGIN = 8;
 export const MAX_SLOPE = 0.8;
 /** struct_id of the main Foothills Medical Centre building is found by name. */
 const FOOTHILLS = /FOOTHILLS (HOSPITAL|MEDICAL)/;
-/** The City's Peace Bridge record. */
-const PEACE_BRIDGE = '381.626';
+/** Where the base is looked for, and roughly the way it should face (radians; 285°). */
+const BASE_NEAR: [number, number] = [279, 100];
+const BASE_HEADING = (285 * Math.PI) / 180;
+/** The base faces the Calgary Tower, with no building this far ahead reaching near the height it starts at (m). */
+export const VIEW_REACH = 130;
+export const VIEW_HEIGHT = 26;
+export const VIEW_HALF_ANGLE = (15 * Math.PI) / 180;
 
 export interface Site {
   heightAt(x: number, z: number): number;
@@ -62,12 +68,34 @@ export const createSite = ({ heightAt, buildings, taken, decks, trees }: Obstacl
   };
 };
 
+/** Whether anything tall stands in the opening view from a point facing `heading`. */
+export const viewBlocked = (
+  buildings: Grid<PlacedBuilding>, x: number, z: number, floor: number, heading: number,
+) => {
+  const ux = Math.sin(heading), uz = -Math.cos(heading);
+  const reach = { minX: x - VIEW_REACH, maxX: x + VIEW_REACH, minZ: z - VIEW_REACH, maxZ: z + VIEW_REACH };
+  return buildings.near(reach).some(({ b, ox, oz }) => b.parts.some((p) => {
+    if (p.top / 10 < floor + VIEW_HEIGHT) return false;
+    const ring = p.ring.map((v, i) => v / 10 + (i % 2 ? oz : ox));
+    // Probe the sector: behind for the chase camera, and ahead for the view.
+    for (let d = -30; d <= VIEW_REACH; d += 3) {
+      const half = 10 + Math.max(0, d) * Math.tan(VIEW_HALF_ANGLE);
+      for (let across = -half; across <= half; across += 3) {
+        if (inRing(ring, x + ux * d - uz * across, z + uz * d + ux * across)) return true;
+      }
+    }
+    return false;
+  }));
+};
+
 /** The nearest clear, flat circle to a target, searched ring by ring on a 5 m grid. */
-const findSite = (site: Site, x: number, z: number, radius: number, margin: number): [number, number] => {
+const findSite = (
+  site: Site, x: number, z: number, radius: number, margin: number, also: (x: number, z: number) => boolean = () => true,
+): [number, number] => {
   const offsets: [number, number][] = [];
   for (let dx = -1500; dx <= 1500; dx += 5) for (let dz = -1500; dz <= 1500; dz += 5) offsets.push([dx, dz]);
   offsets.sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2 || a[0] - b[0] || a[1] - b[1]);
-  for (const [dx, dz] of offsets) if (!site.obstruction(x + dx, z + dz, radius, margin)) return [x + dx, z + dz];
+  for (const [dx, dz] of offsets) if (!site.obstruction(x + dx, z + dz, radius, margin) && also(x + dx, z + dz)) return [x + dx, z + dz];
   throw new Error(`No clear landing site near ${x}, ${z}`);
 };
 
@@ -79,11 +107,11 @@ export interface PlaceInput {
   tiles: readonly TileData[];
   /** `place_name` of each placed building, by ID. */
   names: ReadonlyMap<number, string>;
-  bridges: readonly BridgeRow[];
+  peace: Run;
   communities: readonly CommunityRow[];
 }
 
-export const buildPlaces = ({ site, tiles, names, bridges, communities }: PlaceInput): Place[] => {
+export const buildPlaces = ({ site, tiles, names, peace, communities }: PlaceInput): Place[] => {
   const places: Place[] = [];
   const at = (x: number, z: number) => ({ x: round(x), y: round(site.heightAt(x, z)), z: round(z) });
   const add = (key: string, name: string, kind: Place['kind'], x: number, z: number, radius: number) =>
@@ -108,12 +136,8 @@ export const buildPlaces = ({ site, tiles, names, bridges, communities }: PlaceI
         Math.max(box.maxX - box.minX, box.maxZ - box.minZ) / 2);
     }
   }
-  const peace = bridges.find((r) => r.bridge_no === PEACE_BRIDGE);
-  if (!peace?.multipolygon) throw new Error('The Peace Bridge is missing from the bridge data');
-  const [span] = wktPolygons(peace.multipolygon);
-  const spanBox = boxOf(span!.outer);
-  add('peace-bridge', 'Peace Bridge', 'landmark', ...centroid(span!.outer),
-    Math.max(spanBox.maxX - spanBox.minX, spanBox.maxZ - spanBox.minZ) / 2);
+  const [from, to] = [peace.pts[0]!, peace.pts.at(-1)!];
+  add('peace-bridge', 'Peace Bridge', 'landmark', (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.hypot(to[0] - from[0], to[1] - from[1]) / 2);
 
   const hospital = all.filter((p) => FOOTHILLS.test(names.get(p.b.id) ?? ''))
     .map((p) => footprint(p)).sort((a, b) => area(b.outer) - area(a.outer))[0];
@@ -122,7 +146,19 @@ export const buildPlaces = ({ site, tiles, names, bridges, communities }: PlaceI
   add('hospital-foothills', 'Foothills', 'hospital', ...findSite(site, hx, hz, PAD_RADIUS, PAD_MARGIN), PAD_RADIUS);
 
   const tower = places.find((p) => p.key === 'calgary-tower')!;
-  add('base', 'Base', 'base', ...findSite(site, tower.pos.x, tower.pos.z, BASE_RADIUS, BASE_MARGIN), BASE_RADIUS);
+  const byPlace = new Grid<PlacedBuilding>(100);
+  for (const building of all) byPlace.add(boxOf(worldRings(building).flat()), building);
+  const facing = (x: number, z: number) => Math.atan2(tower.pos.x - x, -(tower.pos.z - z));
+  const turn = 2 * Math.PI;
+  // Searched outwards from a lot east of the tower, so the opening view looks west-north-west into downtown.
+  const [bx, bz] = findSite(site, ...BASE_NEAR, BASE_RADIUS, BASE_MARGIN, (x, z) => {
+    const heading = (facing(x, z) + turn) % turn;
+    return Math.abs(heading - BASE_HEADING) < VIEW_HALF_ANGLE
+      // Far enough off that the tower is a view, not a wall.
+      && Math.hypot(tower.pos.x - x, tower.pos.z - z) > 150 && !viewBlocked(byPlace, x, z, site.heightAt(x, z), heading);
+  });
+  add('base', 'Base', 'base', bx, bz, BASE_RADIUS);
+  places.at(-1)!.heading = Math.round(((facing(bx, bz) + turn) % turn) * 1000) / 1000;
 
   const rows = [...communities].sort((a, b) => ((a.comm_code ?? '') < (b.comm_code ?? '') ? -1 : 1));
   for (const row of rows) {

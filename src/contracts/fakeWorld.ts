@@ -1,5 +1,6 @@
+import { addPiers } from './piers.ts';
 import { createRng } from './rng.ts';
-import { tileAt, tileOrigin } from './coords.ts';
+import { deckSpans, tileAt, tileOrigin } from './coords.ts';
 import { Surface } from './types.ts';
 import type { Building, BuildingKind, PlacedBuilding, RoadClass, RoadGraph, SurfaceType, TileData, World } from './types.ts';
 
@@ -170,7 +171,9 @@ const makeTiles = (graph: RoadGraph): TileData[] => {
 export const createFakeWorld = (): World => {
   const graph = makeGraph();
   const tiles = makeTiles(graph);
-  const placed: PlacedBuilding[] = tiles.flatMap((t) => t.buildings.map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));
+  addPiers(tiles, heightAt);
+  const placed: PlacedBuilding[] = tiles.flatMap((t) => [...t.buildings, ...t.piers!].map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));
+  const decks = tiles.flatMap(deckSpans);
   const place = (x: number, z: number) => ({ x, y: heightAt(x, z), z });
   return {
     bounds: { minX: -HALF, maxX: HALF, minZ: -HALF, maxZ: HALF },
@@ -194,6 +197,7 @@ export const createFakeWorld = (): World => {
       if (x > 200 && x < 480 && z > -430 && z < -240) return Surface.grass;
       return Surface.ground;
     },
+    decksNear: () => decks,
     buildingsNear: (x, z, r) => placed.filter(({ b, ox, oz }) => b.parts.some(({ ring }) => {
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (let i = 0; i < ring.length; i += 2) {

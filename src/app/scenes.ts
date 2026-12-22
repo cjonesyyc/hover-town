@@ -1,17 +1,34 @@
+import type { Vec3 } from '../contracts/index.ts';
 import type { CameraMode, FixedCamera } from '../contracts/view.ts';
 
+export type WorldName = 'calgary' | 'fake';
 /** `fixed` pins a viewpoint; `follow` uses the helicopter's own camera at the start position. */
-export type Scene = { fixed: FixedCamera } | { follow: CameraMode };
+export type Scene = { world: WorldName } & ({ fixed: FixedCamera } | { follow: CameraMode });
+
+const at = (world: WorldName, pos: [number, number, number], look: [number, number, number], fov: number): Scene => {
+  const vec = ([x, y, z]: [number, number, number]): Vec3 => ({ x, y, z });
+  return { world, fixed: { pos: vec(pos), lookAt: vec(look), fov } };
+};
 
 /** For screenshots: `?scene=<name>&freeze=1` or `npm run shot -- <name>`. */
 export const SCENES: Record<string, Scene> = {
-  fake: { fixed: { pos: { x: -430, y: 260, z: 560 }, lookAt: { x: 30, y: 20, z: -60 }, fov: 55 } },
-  'fake-river': { fixed: { pos: { x: -160, y: 45, z: 190 }, lookAt: { x: 200, y: 5, z: 130 }, fov: 60 } },
-  'fake-street': { fixed: { pos: { x: 125, y: 30, z: 260 }, lookAt: { x: 60, y: 30, z: -100 }, fov: 65 } },
-  chase: { follow: 'chase' },
-  cockpit: { follow: 'cockpit' },
+  downtown: at('calgary', [-250, 240, 1500], [-350, 78, -250], 55),
+  tower: at('calgary', [-130, 117, 330], [74, 113, 50], 70),
+  'the-bow': at('calgary', [380, 135, -60], [135, 117, -345], 75),
+  'bow-bridge': at('calgary', [420, 31, -930], [110, 10, -900], 60),
+  'peace-bridge': at('calgary', [-920, 42, -960], [-1032, 6, -1022], 60),
+  saddledome: at('calgary', [900, 70, 1000], [856, 25, 816], 60),
+  residential: at('calgary', [-2040, 80, -1120], [-2040, 9, -1330], 60),
+  chase: { world: 'calgary', follow: 'chase' },
+  cockpit: { world: 'calgary', follow: 'cockpit' },
+  fake: at('fake', [-430, 260, 560], [30, 20, -60], 55),
+  'fake-river': at('fake', [-160, 45, 190], [200, 5, 130], 60),
+  'fake-street': at('fake', [125, 30, 260], [60, 30, -100], 65),
+  'fake-chase': { world: 'fake', follow: 'chase' },
+  'fake-cockpit': { world: 'fake', follow: 'cockpit' },
 };
 
+/** `?scene=`, `?seed=`, `?freeze=1`, and `?world=fake` to fly the small test city. */
 export const readOptions = (search: string) => {
   const params = new URLSearchParams(search);
   const name = params.get('scene');
@@ -19,5 +36,7 @@ export const readOptions = (search: string) => {
   if (name !== null && !scene) throw new Error(`Unknown scene "${name}". Available: ${Object.keys(SCENES).join(', ')}`);
   const seed = Number(params.get('seed') ?? 1);
   if (!Number.isInteger(seed)) throw new Error('The seed must be a whole number.');
-  return { scene, seed, freeze: params.get('freeze') === '1' };
+  const world = scene?.world ?? params.get('world') ?? 'calgary';
+  if (world !== 'calgary' && world !== 'fake') throw new Error(`Unknown world "${world}". Available: calgary, fake`);
+  return { scene, seed, world: world as WorldName, freeze: params.get('freeze') === '1' };
 };

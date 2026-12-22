@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../contracts/index.ts';
 import { count, groundSpeed, landscape, pilot, rect, town } from './testPilot.ts';
+import { MAGPIE } from './tuning.ts';
 
 /** Two 60 m buildings 24 m apart with a skywalk between them, 5 m wide, open below `bottom`, roof 4 m above that. */
 const street = (north: number, bottom = 5, base = landscape(() => 0)) => town([
@@ -73,9 +74,9 @@ describe('skywalk', () => {
     const bump = p.events.find((e) => e.t === 'bump');
     if (bump?.t !== 'bump') throw new Error('no bump');
     expect(bump.at.y).toBeCloseTo(12, 5);
-    // 3 points per m/s above 2, at a climb of up to 10 m/s.
+    // 3 points per m/s above 2, at no more than full climb speed, plus a little for wind.
     expect(hits[0]).toBeGreaterThan(5);
-    expect(hits[0]).toBeLessThan(25);
+    expect(hits[0]).toBeLessThan((MAGPIE.climbSpeed - 2) * 3 + 1);
   });
   it('flying into its side is a wall hit', () => {
     const p = pilot(street(-40));

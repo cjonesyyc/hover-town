@@ -3,10 +3,10 @@ import { Surface } from '../src/contracts/types.ts';
 import { readBridges, separateGrades } from './decks.ts';
 import { surfaceGrid } from './grids.ts';
 import { lonLatToWorld } from './lib/area.ts';
-import { area } from './lib/geo.ts';
+import { area, inPolygon } from './lib/geo.ts';
 import { Grid } from './lib/spatial.ts';
 import { buildNetwork, snapEnds, type Line, type Point } from './network.ts';
-import { GUESSED_CLEARANCE, raiseSkywalks, splitByRectangle, type Part, type RaiseContext } from './raised.ts';
+import { clearStreets, corridorsOf, GUESSED_CLEARANCE, raiseSkywalks, splitByRectangle, type Corridor, type Part, type RaiseContext, type Street } from './raised.ts';
 import { addRoads } from './roads.ts';
 import { GRID_H, GRID_W } from './terrain.ts';
 import { createTiles, tileIndex } from './tiles.ts';
@@ -44,8 +44,8 @@ describe('road network', () => {
 
 describe('raised parts', () => {
   const context = (): RaiseContext => {
-    const roads = new Grid<[Point, Point]>(100);
-    roads.add({ minX: 10, maxX: 10, minZ: -50, maxZ: 50 }, [[10, -50], [10, 50]]);
+    const roads = new Grid<Street>(100);
+    roads.add({ minX: 10, maxX: 10, minZ: -50, maxZ: 50 }, { a: [10, -50], b: [10, 50], width: 9 });
     // Ground rising 1 m in 20 m towards the east.
     return { skywalks: new Grid(100), roads, elevationAt: (x) => 1040 + x / 20 };
   };
@@ -66,6 +66,20 @@ describe('raised parts', () => {
     const high = { ...part(rect(20, 0, 40, 20), 1080), bottom: 1070 };
     expect(raiseSkywalks([high], 1040, context()).parts[0]!.bottom).toBeUndefined();
     expect(raiseSkywalks([high], 1040, context(), true).parts[0]!.bottom).toBe(1070);
+  });
+
+  it('opens the whole street under a span, even through one tall block', () => {
+    const { roads, elevationAt } = context();
+    const walk = { name: 'P', polygon: { outer: rect(0, -3, 20, 3), holes: [] }, clearance: 4.5, guessed: false };
+    const corridors = new Grid<Corridor>(100);
+    for (const c of corridorsOf([walk], roads)) corridors.add({ minX: c.cx - 9, maxX: c.cx + 9, minZ: c.cz - 9, maxZ: c.cz + 9 }, c);
+    const { parts } = clearStreets([part(rect(0, -20, 30, 20), 1060)], corridors, elevationAt);
+    const solid = parts.filter((p) => p.bottom === undefined);
+    // Nothing solid is left on the road (x 5.5 to 14.5) under the span; the rest of the block stays.
+    expect(solid.some((p) => inPolygon(p, 10, 0))).toBe(false);
+    expect(solid.some((p) => inPolygon(p, 25, 0))).toBe(true);
+    expect(solid.some((p) => inPolygon(p, 10, 15))).toBe(true);
+    expect(parts.find((p) => p.bottom !== undefined && inPolygon(p, 10, 0))!.bottom).toBeGreaterThanOrEqual(1045);
   });
 
   it('cuts a skywalk out of a larger roof', () => {

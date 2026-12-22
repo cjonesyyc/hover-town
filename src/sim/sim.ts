@@ -1,9 +1,9 @@
 import { Surface, type CreateSim, type GameEvent, type Heli, type Input } from '../contracts/index.ts';
-import { createPrismFinder } from './buildings.ts';
+import { contains, createDeckFinder, createPrismFinder, isPier, topAt } from './buildings.ts';
 import { ceilingOver, easeAtEdge, floorUnder, hitUnderside, hitWalls, slide, touchDown, type Contact, type WallHit } from './contact.ts';
 import { createFlight, loadOf, stepFlight, type Surroundings } from './flight.ts';
-import { axis, clamp, follow } from './math.ts';
-import { BODY, CRASH, DAMAGE, DT, FUEL, GROUND, MAGPIE, ROTOR, SERVICE, START } from './tuning.ts';
+import { axis, clamp, follow, wrapAngle } from './math.ts';
+import { BODY, CRASH, DAMAGE, DT, FUEL, GROUND, HEIGHT, MAGPIE, ROTOR, SERVICE, START } from './tuning.ts';
 import { createWind } from './wind.ts';
 
 const NONE = new Float32Array();
@@ -23,11 +23,26 @@ export const createSim: CreateSim = (world, seed) => {
   const home = bases[0];
   if (!home) throw new Error('The world has no base to start from');
   const model = MAGPIE;
-  const findPrisms = createPrismFinder(world);
-  const blow = createWind(seed, world.heightAt, findPrisms);
+  const findParts = createPrismFinder(world);
+  const findDecks = createDeckFinder(world);
+  const findPrisms = (x: number, z: number, r: number) => [...findParts(x, z, r), ...findDecks(x, z, r)];
+  // Buildings only: bridges are too flat to make gusts and their piers too thin.
+  const blow = createWind(seed, world.heightAt, createPrismFinder(world, (b) => !isPier(b)));
+  /** Highest bridge surface at a point that is no higher than the limit, on a bridge that runs the way it flies. */
+  const deckAt = (x: number, z: number, limit: number) => {
+    const speed = Math.hypot(s.vel.x, s.vel.z);
+    let best = -Infinity;
+    for (const p of findDecks(x, z, 0)) {
+      const { ux, uz } = p.deck!;
+      if (Math.abs(s.vel.x * ux + s.vel.z * uz) < speed * HEIGHT.deckAlong || !contains(p, x, z)) continue;
+      const top = topAt(p, x, z);
+      if (top <= limit) best = Math.max(best, top);
+    }
+    return best;
+  };
   const aboveBase = () => createFlight({
     x: home.pos.x, y: world.heightAt(home.pos.x, home.pos.z) + START.height, z: home.pos.z,
-  });
+  }, wrapAngle(home.heading ?? 0));
 
   let s = aboveBase();
   let stock = { fuel: 1, damage: 0, water: 0, passengers: 0 };
@@ -35,6 +50,12 @@ export const createSim: CreateSim = (world, seed) => {
   /** Seconds until the wreck is replaced; 0 while flying. */
   let wreck = 0;
   let sinceTouch = 0;
+  /** Seconds since it last slipped off an edge or a slope. */
+  let sinceSlip = Infinity;
+  /** The last wall touched, as the direction away from it, and the seconds since. */
+  let lean = { x: 0, z: 0, age: Infinity };
+  /** Slipped against a wall and leaning there: at rest until it lifts off. */
+  let wedged = false;
   let sinceWall = Infinity;
   /** m/s of the hardest hit announced since it last got clear of walls. */
   let loudest = 0;
@@ -42,22 +63,32 @@ export const createSim: CreateSim = (world, seed) => {
   let stranded = 0;
 
   /** Move, then settle walls and undersides before floors so the floor is judged where it really ends up. */
-  const settle = (move: () => void): { wall: WallHit | null; contact: Contact | null } => {
-    const from = { ...s.pos };
+  const settle = (move: () => void, steering = false, stick = steering): { wall: WallHit | null; contact: Contact | null } => {
+    const from = { ...s.pos, down: s.grounded };
     const near = findPrisms(from.x, from.z, BODY.radius * 2);
     move();
     easeAtEdge(s, world.bounds);
     const side = hitWalls(s, near, from);
-    const under = hitUnderside(s, world, near, from);
+    const under = hitUnderside(s, world, near, from, stick);
     const wall = side && under ? (side.speed > under.speed ? side : under) : side ?? under;
     const contact = touchDown(s, world, near, from);
-    s.grounded = contact !== null && !contact.slip;
-    if (contact?.slip) slide(s, contact.slip);
+    lean = side ? { ...side.out, age: 0 } : { ...lean, age: lean.age + DT };
+    if (!contact || steering) wedged = false;
+    else if (contact.slip && Math.max(sinceSlip, lean.age) < GROUND.wedgeTime && lean.x * contact.slip.x + lean.z * contact.slip.z < 0) wedged = true;
+    s.grounded = contact !== null && (!contact.slip || wedged);
+    sinceSlip += DT;
+    if (contact?.slip && !wedged && !steering) {
+      slide(s, contact.slip);
+      sinceSlip = 0;
+    }
     return { wall, contact };
   };
 
   const respawn = (events: GameEvent[]) => {
     s = aboveBase();
+    sinceSlip = Infinity;
+    lean = { x: 0, z: 0, age: Infinity };
+    wedged = false;
     sinceTouch = 0;
     sinceWall = Infinity;
     stranded = 0;
@@ -65,9 +96,14 @@ export const createSim: CreateSim = (world, seed) => {
   };
 
   const fly = (input: Input, around: Surroundings, events: GameEvent[]) => {
-    const { wall, contact } = settle(() => stepFlight(s, stock.fuel > 0 ? input : withoutFuel(input), around, model, loadOf(stock.passengers, stock.water), DT));
+    const control = stock.fuel > 0 ? input : withoutFuel(input);
+    // With the stick held and no descend, the pilot is flying off the rim, so slipping would only fight them.
+    const stick = Math.hypot(axis(control.pitch), axis(control.strafe)) > 0;
+    const steering = stick && axis(control.lift) >= 0;
+    const wasSlipping = sinceSlip < GROUND.wedgeTime;
+    const { wall, contact } = settle(() => stepFlight(s, control, around, model, loadOf(stock.passengers, stock.water), DT), steering, stick);
     const at = { ...s.pos };
-    let harm = wall ? cost(wall.speed, DAMAGE.safeWall, DAMAGE.crashWall, DAMAGE.perWall) : 0;
+    let harm = wall ? cost(wall.speed, wasSlipping ? DAMAGE.safeWallSlipping : DAMAGE.safeWall, DAMAGE.crashWall, DAMAGE.perWall) : 0;
     // Damage always counts, but a long scrape is announced once, and again only when a hit is harder.
     sinceWall += DT;
     if (sinceWall > DAMAGE.newBump) loudest = 0;
@@ -127,11 +163,11 @@ export const createSim: CreateSim = (world, seed) => {
       const wind = blow(s.pos, DT);
       if (wreck > 0) fall(events);
       else {
-        const { x, y, z } = s.pos;
+        const { x, z } = s.pos;
         const near = findPrisms(x, z, BODY.radius);
-        const floor = floorUnder(world, near, x, z, y - GROUND.skids);
+        const floor = floorUnder(world, near, x, z, { ...s.pos, down: true });
         const canSit = floor.roof !== null || world.surfaceAt(x, z) !== Surface.water;
-        fly(input, { below: floor.y, above: ceilingOver(near, x, z, y + BODY.head).y, canSit, wind, terrainAt: world.heightAt }, events);
+        fly(input, { below: floor.y, above: ceilingOver(near, x, z, s.pos).y, canSit, wind, terrainAt: world.heightAt, ...(floor.roof?.deck ? { deckAt } : {}) }, events);
       }
       const heli: Heli = {
         pos: { ...s.pos }, vel: { ...s.vel }, heading: s.heading, pitch: s.pitch, roll: s.roll, rotor: s.rotor,

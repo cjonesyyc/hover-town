@@ -1,5 +1,5 @@
 // Which building parts start above the ground: skywalks and the Calgary Tower pod.
-import { area, boxOf, clipHalfPlane, inPolygon, insidePoints, orientedBox, type Polygon } from './lib/geo.ts';
+import { area, boxOf, clipHalfPlane, inPolygon, insidePoints, orientedBox, polygonArea, type Polygon } from './lib/geo.ts';
 import { Grid } from './lib/spatial.ts';
 import type { Point } from './network.ts';
 
@@ -18,16 +18,23 @@ const NARROW = 7;
 const HIGH_BASE = 8;
 const LOW: [number, number] = [6, 20];
 
+export interface Street { a: Point; b: Point; width: number }
+/** Pieces smaller than this are nothing (m²). */
+const SLIVER = 0.05;
+/** Walls this close beside a street's edge, or this far beyond a span along it, are cut back too (m). */
+const BESIDE = 0.5;
+const BEYOND = 3;
+
 export interface Skywalk { name: string; polygon: Polygon; clearance: number; guessed: boolean }
 export interface RaiseContext {
   skywalks: Grid<Skywalk>;
   /** Drivable road segments that lie on the ground. */
-  roads: Grid<[Point, Point]>;
+  roads: Grid<Street>;
   /** Terrain elevation (m). */
   elevationAt(x: number, z: number): number;
 }
 
-export type How = 'wall base' | 'Plus 15 clearance' | 'guessed narrow span' | 'tower pod';
+export type How = 'wall base' | 'Plus 15 clearance' | 'street under a span' | 'guessed narrow span' | 'tower pod';
 export interface Raised { how: How; gap: number }
 
 /** The highest ground under a part: what a helicopter passing below has to clear. */
@@ -46,7 +53,7 @@ export const groundUnder = ({ outer }: Polygon, elevationAt: RaiseContext['eleva
 /** Metres of road centreline inside the polygon (to about a metre). */
 export const roadInside = (polygon: Polygon, roads: RaiseContext['roads']): number => {
   let inside = 0;
-  for (const [a, b] of roads.near(boxOf(polygon.outer))) {
+  for (const { a, b } of roads.near(boxOf(polygon.outer))) {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const steps = Math.max(1, Math.ceil(length));
     for (let s = 0; s < steps; s++) {
@@ -63,20 +70,50 @@ const perimeter = (ring: readonly number[]) => ring.reduce((sum, _, i) => {
   return sum + Math.hypot(ring[j]! - ring[i]!, ring[j + 1]! - ring[i + 1]!);
 }, 0);
 
-/** Cuts a part along a bridge's rectangle: what lies inside, and the rest as up to four pieces. */
-export const splitByRectangle = (part: Part, bridge: Polygon): { inside: Part[]; outside: Part[] } => {
-  const { cx, cz, ux, uz, halfLength, halfWidth } = orientedBox(bridge.outer);
+/** The rectangle of street that must be open under one span: centre, direction, half sizes. */
+export interface Corridor { cx: number; cz: number; ux: number; uz: number; halfLength: number; halfWidth: number; clearance: number }
+
+export const corridorRing = ({ cx, cz, ux, uz, halfLength: l, halfWidth: w }: Corridor) => [
+  cx - ux * l + uz * w, cz - uz * l - ux * w, cx + ux * l + uz * w, cz + uz * l - ux * w,
+  cx + ux * l - uz * w, cz + uz * l + ux * w, cx - ux * l - uz * w, cz - uz * l + ux * w,
+];
+
+/** Where each drivable street runs under each Plus 15 span. */
+export const corridorsOf = (skywalks: readonly Skywalk[], roads: Grid<Street>): Corridor[] => skywalks.flatMap((walk) =>
+  roads.near(boxOf(walk.polygon.outer)).flatMap(({ a, b, width }) => {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let from = Infinity, to = -Infinity;
+    for (let d = 0; d <= length; d += 0.25) {
+      if (inPolygon(walk.polygon, a[0] + ((b[0] - a[0]) * d) / length, a[1] + ((b[1] - a[1]) * d) / length)) {
+        from = Math.min(from, d);
+        to = Math.max(to, d);
+      }
+    }
+    if (!(to >= from)) return [];
+    const ux = (b[0] - a[0]) / length, uz = (b[1] - a[1]) / length;
+    const middle = (from + to) / 2;
+    return [{
+      cx: a[0] + ux * middle, cz: a[1] + uz * middle, ux, uz,
+      halfLength: (to - from) / 2 + BEYOND, halfWidth: width / 2 + BESIDE, clearance: walk.clearance,
+    }];
+  }));
+
+/**
+ * Cuts a part by a rectangle: the piece inside, and up to four outside. The sides are cut first, so no
+ * outside piece can end up with an edge lying across the street.
+ */
+export const splitPart = (part: Part, { cx, cz, ux, uz, halfLength, halfWidth }: Omit<Corridor, 'clearance'>): { inside: Part[]; outside: Part[] } => {
   const along = cx * ux + cz * uz, across = -cx * uz + cz * ux;
   const planes: [number, number, number][] = [
-    [ux, uz, along + halfLength], [-ux, -uz, -along + halfLength],
     [-uz, ux, across + halfWidth], [uz, -ux, -across + halfWidth],
+    [ux, uz, along + halfLength], [-ux, -uz, -along + halfLength],
   ];
   const clip = (p: Part, [nx, nz, limit]: [number, number, number], keep: boolean): Part | undefined => {
     const sign = keep ? 1 : -1;
     const cut = (ring: number[]) => clipHalfPlane(ring, nx * sign, nz * sign, limit * sign);
     const outer = cut(p.outer);
-    if (outer.length < 6 || area(outer) < 1) return undefined;
-    return { ...p, outer, holes: p.holes.map(cut).filter((h) => h.length >= 6 && area(h) >= 1) };
+    if (outer.length < 6 || area(outer) < SLIVER) return undefined;
+    return { ...p, outer, holes: p.holes.map(cut).filter((h) => h.length >= 6 && area(h) >= SLIVER) };
   };
   const outside: Part[] = [];
   let rest: Part | undefined = part;
@@ -88,6 +125,33 @@ export const splitByRectangle = (part: Part, bridge: Polygon): { inside: Part[];
   }
   return { inside: rest ? [rest] : [], outside };
 };
+
+/** Opens the streets under Plus 15 spans, cutting footprints where it has to. */
+export const clearStreets = (parts: readonly Part[], corridors: Grid<Corridor>, elevationAt: RaiseContext['elevationAt']) => {
+  let out = [...parts];
+  const raised: Raised[] = [];
+  let removed = 0;
+  if (!out.length) return { parts: out, raised, removed };
+  for (const corridor of corridors.near(boxOf(out.flatMap((p) => p.outer)))) {
+    const ground = groundUnder({ outer: corridorRing(corridor), holes: [] }, elevationAt);
+    const needed = ground + Math.min(GUESSED_CLEARANCE, corridor.clearance);
+    out = out.flatMap((part) => {
+      if (part.bottom !== undefined && part.bottom >= needed) return [part];
+      const { inside, outside } = splitPart(part, corridor);
+      const overlap = inside.reduce((sum, p) => sum + polygonArea(p), 0);
+      if (overlap < SLIVER) return [part];
+      const bottom = ground + corridor.clearance;
+      const lifted = inside.filter((p) => p.top >= bottom + 0.5).map((p) => ({ ...p, bottom }));
+      removed += inside.length - lifted.length;
+      for (const p of lifted) raised.push({ how: 'street under a span', gap: bottom - groundUnder(p, elevationAt) });
+      return [...outside, ...lifted];
+    });
+  }
+  return { parts: out, raised, removed };
+};
+
+/** Cuts a part along a bridge's rectangle: what lies inside, and the rest. */
+export const splitByRectangle = (part: Part, bridge: Polygon) => splitPart(part, orientedBox(bridge.outer));
 
 /** Applies the Plus 15 clearances, then the guessed rule. Parts already raised by their wall bases are kept. */
 export const raiseSkywalks = (parts: readonly Part[], ground: number, context: RaiseContext, isSkywalk = false) => {
@@ -142,16 +206,34 @@ export const raiseSkywalks = (parts: readonly Part[], ground: number, context: R
   return { parts: out.map((p) => (p.bottom !== undefined && p.bottom <= ground ? { ...p, bottom: undefined } : p)), raised, unsure, high };
 };
 
-/** The City's walls run to the ground under the Calgary Tower's pod; its shaft is the slim roof inside it. */
+/** The pod's flare starts this far below the top of the shaft, as the renderer draws it (m). */
+const FLARE = 2.5;
+/** Widest the Calgary Tower's shaft is (m). */
+const SHAFT_WIDTH = 14;
+
+const widthOf = (ring: readonly number[]) => {
+  const { minX, maxX, minZ, maxZ } = boxOf(ring);
+  return Math.max(maxX - minX, maxZ - minZ);
+};
+
+/**
+ * The City's walls run to the ground under the Calgary Tower's pod. Its shaft is the slim roof inside it:
+ * only that and the podium reach the ground.
+ */
 export const raiseTowerPod = (parts: readonly Part[], ground: number) => {
-  const shaft = parts.filter((p) => p.top - ground > 130 && p.top - ground < 150)
-    .sort((a, b) => area(a.outer) - area(b.outer))[0];
+  const shaft = parts.filter((p) => p.top - ground > 130 && p.top - ground < 150 && widthOf(p.outer) < SHAFT_WIDTH)
+    .sort((a, b) => widthOf(b.outer) - widthOf(a.outer))[0];
   if (!shaft) throw new Error('Calgary Tower: no shaft roof between 130 and 150 m');
+  // The flare under the pod: wider than the shaft, ending a little above it.
+  const wide = parts.filter((p) => p.top > shaft.top + 1 && widthOf(p.outer) > SHAFT_WIDTH);
+  const neck = Math.min(...wide.map((p) => p.top));
   const raised: Raised[] = [];
   const out = parts.map((p) => {
-    if (p.top <= shaft.top + 1) return p;
-    raised.push({ how: 'tower pod', gap: shaft.top - ground });
-    return { ...p, bottom: shaft.top };
+    // Anything no higher than the shaft, or slim and ending under the pod, is inside the shaft.
+    if (p.top <= shaft.top + 0.1 || (p.top < neck && widthOf(p.outer) <= SHAFT_WIDTH)) return p;
+    const bottom = p.top <= neck + 0.1 ? shaft.top - FLARE : neck;
+    raised.push({ how: 'tower pod', gap: bottom - ground });
+    return { ...p, bottom };
   });
   return { parts: out, raised };
 };

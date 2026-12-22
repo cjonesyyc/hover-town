@@ -21,7 +21,7 @@ export interface HeliModel {
 
 /** The starter helicopter. */
 export const MAGPIE: HeliModel = {
-  name: 'magpie', topSpeed: 60, reverseSpeed: 20, strafeSpeed: 18, climbSpeed: 10, descendSpeed: 8,
+  name: 'magpie', topSpeed: 60, reverseSpeed: 20, strafeSpeed: 18, climbSpeed: 12, descendSpeed: 8,
 };
 
 export const FLIGHT = {
@@ -37,7 +37,7 @@ export const FLIGHT = {
   pushLag: 0.15,
 
   /** rad/s when hovering. Quick enough to look around. */
-  turnRate: 1.5,
+  turnRate: 1.3,
   /** rad/s at top speed. Lower gives wide, heavy turns. */
   turnRateFast: 0.7,
   /** s. Delay before a turn starts and stops. */
@@ -95,6 +95,10 @@ export const HEIGHT = {
   hillLookStep: 0.2,
   /** m/s. Gentlest climb worth making: gentle slopes count too, or slow low flight would settle into them. */
   hillNotice: 0.05,
+  /** Rise per metre up to which a bridge ahead is followed like ground. Higher would hop onto bridges it should fly under. */
+  deckRise: 0.15,
+  /** 0…1. How closely it must fly along a bridge to follow it. Crossing one side-on never lifts it. */
+  deckAlong: 0.8,
   /** m/s. Fastest automatic climb over a hill; well above the pilot's own, so a hill cannot be a trap. */
   hillClimb: 30,
   /** m/s². Push for that climb. */
@@ -130,6 +134,8 @@ export const GROUND = {
   skids: 1.5,
   /** m. Counts as touching. */
   touch: 0.02,
+  /** s. Slipping into a wall within this time of touching it counts as leaning on it: it stops there. */
+  wedgeTime: 0.4,
   /** m. Below this, and slow, it sits down by itself, hands off, instead of hanging just above the ground. */
   sitHeight: 0.4,
   /** m/s sideways, at most, to sit down by itself. */
@@ -144,6 +150,8 @@ export const GROUND = {
   maxSlope: 10 * deg,
   /** m. A ledge this much above the skids is stepped onto; higher is a wall. */
   step: 0.3,
+  /** m. The same for bridges, which slope and are built from many short pieces. */
+  deckStep: 0.5,
   /** m/s. Slipping off a roof edge or a steep slope: slow enough to save with Space. */
   slipSpeed: 2.5,
 } as const;
@@ -160,10 +168,12 @@ export const BODY = {
   bounce: 0.4,
   /** How many walls one step can sort out before backing up. */
   wallRounds: 6,
-  /** m. Radius of the ring of points that must be held up to rest on a roof. */
+  /** m. To rest on a roof, a ring of points around the centre must be held up: this wide one, to bridge a gap… */
   stance: 1.9,
-  /** Points on that ring. Even. */
-  stancePoints: 8,
+  /** m. …or this narrow one, for roofs smaller than the helicopter. Smaller allows resting closer to an edge. */
+  footing: 0.8,
+  /** Points on each ring. Even. */
+  stancePoints: 16,
 } as const;
 
 export const DAMAGE = {
@@ -181,6 +191,8 @@ export const DAMAGE = {
   perSideways: 3,
   /** m/s into a wall that is free: a scrape. */
   safeWall: 2,
+  /** m/s into a wall that is free while slipping off an edge, which is not the pilot's doing. */
+  safeWallSlipping: 3.5,
   /** m/s into a wall that is a crash. */
   crashWall: 25,
   /** Points per m/s between the two. A 10 m/s bump costs 24. */

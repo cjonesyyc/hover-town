@@ -5,6 +5,7 @@ import { ringArea2, TILES_X, TILES_Z, tileOrigin, toWorld, WORLD_BOUNDS } from '
 import { Surface, type Building, type TileData } from '../src/contracts/types.ts';
 import { footprintCentre, loadRecords, TALL, type Record3D } from './buildings.ts';
 import { inRing } from './lib/geo.ts';
+import { PEACE_BRIDGE_ID } from './peace.ts';
 import { checkRoadsAndPlaces } from './validate-world.ts';
 import { WORLD_DIR } from './lib/paths.ts';
 import { GRID_H, GRID_W, heightSampler } from './terrain.ts';
@@ -117,11 +118,14 @@ export const validate = async (dir: string): Promise<boolean> => {
   }
   check(Object.values(bad).every((n) => n === 0),
     `rings, directions, heights, IDs and tile ownership (${Object.entries(bad).map(([k, v]) => `${k} ${v}`).join(', ')})`);
-  console.log(`      ${placed.size} buildings, ${parts} parts, ${points} outline points, ${(bytes / 1e6).toFixed(1)} MB of tiles uncompressed`);
+  console.log(`      ${placed.size} buildings (one of them the hand-made Peace Bridge), ${parts} parts, ${points} outline points, ${(bytes / 1e6).toFixed(1)} MB of tiles uncompressed`);
 
   await checkRoadsAndPlaces(dir, tiles, heights, surface, check);
 
   const records = await loadRecords();
+  const known = new Set(records.map((r) => Number(r.struct_id)));
+  const extra = [...placed.keys()].filter((id) => !known.has(id));
+  check(extra.length === 1 && extra[0] === PEACE_BRIDGE_ID, `every building is a City record except the Peace Bridge (${extra.length} extra)`);
   const share = records.filter((r) => placed.has(Number(r.struct_id))).length / records.length;
   check(share >= MIN_PLACED, `${(100 * share).toFixed(2)}% of ${records.length} 3D records placed (need ${100 * MIN_PLACED}%)`);
 

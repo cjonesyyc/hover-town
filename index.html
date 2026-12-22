@@ -10,12 +10,24 @@
       canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
       #hud, #error { position: fixed; left: 12px; font: 14px/1.4 ui-monospace, Menlo, monospace; white-space: pre; }
       #hud { bottom: 12px; padding: 6px 10px; background: #101820cc; }
+      #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; background: #101820; font: 16px/1.4 ui-monospace, Menlo, monospace; }
+      #loading[hidden] { display: none; }
+      #loading strong { font-size: 40px; letter-spacing: 8px; margin-right: -8px; }
+      #loading small, #loading a { color: #b8ad8c; font-size: 12px; }
+      .bar { width: min(280px, 70vw); height: 14px; padding: 2px; border: 2px solid #b8ad8c; box-sizing: border-box; }
+      #progress { width: 0; height: 100%; background: #8fe39a; }
       #error { top: 12px; right: 12px; padding: 12px; background: #7a1c1c; white-space: pre-wrap; }
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="hud"></div>
+    <div id="loading" role="status">
+      <strong>CHINOOK</strong>
+      <span>Loading Calgary</span>
+      <div class="bar"><div id="progress"></div></div>
+      <small>Contains information licensed under the <a href="https://data.calgary.ca/stories/s/u45n-7awa" target="_blank" rel="noopener">Open Government Licence – City of Calgary</a>.</small>
+    </div>
     <div id="error" role="alert" hidden></div>
     <script type="module" src="/src/app/main.ts"></script>
   </body>

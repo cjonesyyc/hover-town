@@ -1,21 +1,20 @@
-import { LANDING } from '../contracts/index.ts';
-import type { GameEvent, Snapshot, World } from '../contracts/index.ts';
+import { LANDING, type GameEvent, type Snapshot, type World } from '../contracts/index.ts';
 import { createText, fit, plain, textWidth } from './font.ts';
 import { bakeMap, drawRadar } from './radar.ts';
 
-/** Height of the bottom panel in interface pixels. */
+/** Height of the bottom panel in interface pixels, and how many it needs across. */
 export const PANEL = 52;
-/** The panel needs this many interface pixels across. */
 const MIN_WIDTH = 372;
+/** In narrow windows fuel and damage move to a row of their own, so the figures can stay large. */
+const COMPACT_PANEL = 68;
+const COMPACT_WIDTH = 280;
 const FACE = '#b9b3a0', LIGHT = '#ece6d2', DARK = '#6d6756', EDGE = '#2c2a24', LCD = '#15231c', GREEN = '#a2ecaa', DIM = '#3c5a46', AMBER = '#ffc84a', INK = '#26241e';
+const SHORT_HINTS = 'W/S FLY  A/D TURN  SPACE/SHIFT UP/DOWN';
 const HINTS = 'W/S FLY  A/D TURN  Q/E STRAFE  SPACE/SHIFT UP/DOWN';
 
 /** Share of the tank and damage points where warnings start. */
 const LOW_FUEL = 0.2;
 const HEAVY_DAMAGE = 70;
-/** m/s down. Shown as advice; the figures are the landing table in game-design.md. */
-const GENTLE = LANDING.safeDown;
-const HARD = LANDING.crashDown;
 const GAUGE_TOP = 30;
 
 const NEWS: Partial<Record<GameEvent['t'], string>> = {
@@ -33,7 +32,7 @@ export const warnings = ({ fuel, damage, wrecked }: Pick<Snapshot['heli'], 'fuel
   return list;
 };
 /** How a touchdown at this sink rate would feel. */
-export const landingWord = (down: number): string => (down < GENTLE ? 'GENTLE' : down < HARD ? 'HARD' : 'DANGER');
+export const landingWord = (down: number): string => (down < LANDING.safeDown ? 'GENTLE' : down < LANDING.crashDown ? 'HARD' : 'DANGER');
 export const showHeight = (above: number): string => (above < 9.95 ? Math.max(0, above).toFixed(1) : String(Math.round(above)));
 const clock = (seconds: number) => `${Math.floor(Math.max(0, seconds) / 60)}:${String(Math.floor(Math.max(0, seconds) % 60)).padStart(2, '0')}`;
 
@@ -46,7 +45,7 @@ export const createHud = (root: HTMLElement, world: World) => {
   const ctx = canvas.getContext('2d')!;
   const text = createText(ctx);
   let map: HTMLCanvasElement | null = null;
-  let W = 0, H = 0;
+  let W = 0, H = 0, panel = PANEL, compact = false;
   let mapOpen = false;
   let drawn = -Infinity, spoken = -Infinity;
   let news = '', newsUntil = -1;
@@ -60,11 +59,12 @@ export const createHud = (root: HTMLElement, world: World) => {
   const centred = (s: string, cx: number, y: number, color: string, size = 1) => text(s, Math.round(cx - textWidth(s, size) / 2), y, color, size);
   /** A labelled read-out with big figures. */
   const dial = (label: string, value: string, x: number, w: number, small = '') => {
-    centred(label, x + w / 2, H - 34, INK);
-    bevel(x, H - 25, w, 20, false, LCD);
+    const y = H - panel + 27;
+    centred(label, x + w / 2, y - 9, INK);
+    bevel(x, y, w, 20, false, LCD);
     const right = x + w - 4 - (small ? textWidth(small) + 3 : 0);
-    text(value, right - textWidth(value, 2), H - 22, GREEN, 2);
-    if (small) text(small, x + w - 4 - textWidth(small), H - 15, GREEN);
+    text(value, right - textWidth(value, 2), y + 3, GREEN, 2);
+    if (small) text(small, x + w - 4 - textWidth(small), y + 10, GREEN);
   };
   const bar = (label: string, share: number, bad: boolean, x: number, y: number, w: number) => {
     text(label, x, y + 3, INK);
@@ -88,7 +88,7 @@ export const createHud = (root: HTMLElement, world: World) => {
   };
 
   const landingGauge = (above: number, down: number, grounded: boolean) => {
-    const x = W - 54, y = H - PANEL - 104, w = 50, h = 98;
+    const x = W - 54, y = H - panel - 104, w = 50, h = 98;
     bevel(x, y, w, h, true, FACE);
     centred('SKIDS', x + w / 2, y + 4, INK);
     bevel(x + 4, y + 13, w - 8, 61, false, LCD);
@@ -113,8 +113,8 @@ export const createHud = (root: HTMLElement, world: World) => {
     const blink = Math.floor(snap.tick / 20) % 2 === 0;
     ctx.clearRect(0, 0, W, H);
     ctx.imageSmoothingEnabled = false;
-    const top = H - PANEL;
-    bevel(0, top, W, PANEL, true, FACE);
+    const top = H - panel;
+    bevel(0, top, W, panel, true, FACE);
     bevel(3, top + 3, 48, 46, false, LCD);
     if (map) drawRadar(ctx, text, map, world, snap, blink, { x: 4, y: top + 4, w: 46, h: 44 }, heli.pos, heli.heading, 16);
 
@@ -123,10 +123,10 @@ export const createHud = (root: HTMLElement, world: World) => {
     bevel(left, top + 3, wide, 12, false, LCD);
     const call = missions.find((m) => m.status === 'active');
     const line = snap.tick < newsUntil ? news
-      : call ? plain(`${call.type}: ${call.stage}  ${clock(call.timeLeft)}`) : snap.tick < 900 ? HINTS : 'NO CALLS RIGHT NOW. TAB: MAP  C: CAMERA';
+      : call ? plain(`${call.type}: ${call.stage}  ${clock(call.timeLeft)}`) : snap.tick < 900 ? (compact ? SHORT_HINTS : HINTS) : compact ? 'NO CALLS. TAB: MAP  C: CAMERA' : 'NO CALLS RIGHT NOW. TAB: MAP  C: CAMERA';
     text(fit(line, wide - 8), left + 4, top + 6, GREEN);
 
-    const spare = Math.max(0, W - MIN_WIDTH), gap = 4 + Math.floor(spare / 12);
+    const spare = Math.max(0, W - (compact ? COMPACT_WIDTH : MIN_WIDTH)), gap = 4 + Math.floor(spare / (compact ? 6 : 12));
     let x = left;
     const speed = Math.round(Math.hypot(heli.vel.x, heli.vel.z) * 3.6);
     dial('KM/H', String(speed), x, 46); x += 46 + gap;
@@ -135,22 +135,23 @@ export const createHud = (root: HTMLElement, world: World) => {
     dial('HEADING', String(degrees).padStart(3, '0'), x, 58, COMPASS[Math.round(degrees / 45) % 8]); x += 58 + gap;
     const money = plain(`$${Math.round(snap.money).toLocaleString('en-CA')}`);
     const purse = Math.max(48, textWidth(money) + 8);
-    const bars = W - 4 - purse - gap - x;
-    bar('FUEL', heli.fuel, heli.fuel < LOW_FUEL, x, top + 18, bars);
-    bar('DAMAGE', heli.damage / 100, heli.damage >= HEAVY_DAMAGE, x, top + 34, bars);
+    const half = Math.floor((W - left - 14) / 2);
+    const [fuel, harm, bars] = compact ? [[left, top + 51], [left + half + 10, top + 51], half] as const : [[x, top + 18], [x, top + 34], W - 4 - purse - gap - x] as const;
+    bar('FUEL', heli.fuel, heli.fuel < LOW_FUEL, ...fuel, bars);
+    bar('DAMAGE', heli.damage / 100, heli.damage >= HEAVY_DAMAGE, ...harm, bars);
     x = W - 4 - purse;
     centred('MONEY', x + purse / 2, top + 18, INK);
-    bevel(x, H - 25, purse, 20, false, LCD);
-    text(money, x + purse - 4 - textWidth(money), H - 18, GREEN);
+    bevel(x, top + 27, purse, 20, false, LCD);
+    text(money, x + purse - 4 - textWidth(money), top + 34, GREEN);
 
     if (!mapOpen && above < GAUGE_TOP && !heli.wrecked) landingGauge(above, -heli.vel.y, heli.grounded);
     if (mapOpen && map) {
       // The whole city, in a window of its shape.
       const { minX, maxX, minZ, maxZ } = world.bounds;
-      const cell = Math.max((maxX - minX) / Math.min(W - 32, 420), (maxZ - minZ) / Math.min(H - PANEL - 34, 280));
+      const cell = Math.max((maxX - minX) / Math.min(W - 32, 420), (maxZ - minZ) / Math.min(H - panel - 34, 280));
       const legend = 'NORTH ↑  B BASE  H HOSPITAL';
       const iw = Math.max(textWidth(legend) + 2, Math.round((maxX - minX) / cell)), ih = Math.round((maxZ - minZ) / cell);
-      const mx = Math.floor((W - iw - 8) / 2), my = Math.floor((H - PANEL - ih - 18) / 2);
+      const mx = Math.floor((W - iw - 8) / 2), my = Math.floor((H - panel - ih - 18) / 2);
       bevel(mx, my, iw + 8, ih + 18, true, FACE);
       centred(legend, mx + 4 + iw / 2, my + 4, INK);
       bevel(mx + 3, my + 13, iw + 2, ih + 2, false, LCD);
@@ -166,15 +167,18 @@ export const createHud = (root: HTMLElement, world: World) => {
     prepare(): void { map ??= bakeMap(world); },
     /** Returns the panel's height in screen pixels. */
     resize(width: number, height: number, scale: number): number {
-      const s = Math.max(1, Math.min(scale, Math.floor(width / MIN_WIDTH)));
-      W = Math.max(MIN_WIDTH, Math.ceil(width / s));
+      const fits = (across: number) => Math.max(1, Math.min(scale, Math.floor(width / across)));
+      compact = fits(COMPACT_WIDTH) > fits(MIN_WIDTH) || width < MIN_WIDTH;
+      panel = compact ? COMPACT_PANEL : PANEL;
+      const least = compact ? COMPACT_WIDTH : MIN_WIDTH, s = fits(least);
+      W = Math.max(least, Math.ceil(width / s));
       H = Math.ceil(height / s);
       canvas.width = W;
       canvas.height = H;
       canvas.style.width = `${W * s}px`;
       canvas.style.height = `${H * s}px`;
       drawn = -Infinity;
-      return PANEL * s;
+      return panel * s;
     },
     toggleMap(): void { mapOpen = !mapOpen; drawn = -Infinity; },
     /** `above` is the height of the skids over whatever is below. */

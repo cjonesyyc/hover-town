@@ -8,7 +8,8 @@ import { AREA, lonLatBox, lonLatToWorld } from './lib/area.ts';
 import { cached, cachedPages, soqlUrl } from './lib/download.ts';
 import { mergeFaces, parseFaces, type Face, type Loop } from './lib/faces.ts';
 import { area, boxOf, centroid, inPolygon, inRing, insidePoints, polygonArea, ringDistance, simplify, toTileRing, type Box, type Polygon } from './lib/geo.ts';
-import { raiseSkywalks, raiseTowerPod, type Part, type RaiseContext, type Raised } from './raised.ts';
+import type { Grid } from './lib/spatial.ts';
+import { clearStreets, raiseSkywalks, raiseTowerPod, type Corridor, type Part, type RaiseContext, type Raised } from './raised.ts';
 import { RAW_DIR } from './lib/paths.ts';
 
 const DATA_3D = 'cchr-krqg';
@@ -323,6 +324,7 @@ export type Outcome =
 
 export interface AssembleInput {
   raise: RaiseContext;
+  corridors: Grid<Corridor>;
   records: readonly Record3D[];
   outlines: readonly Outline[];
   joined: readonly (number | undefined)[];
@@ -331,9 +333,9 @@ export interface AssembleInput {
   heightAt: (x: number, z: number) => number;
 }
 
-export const assemble = ({ records, outlines, joined, need, polygons, heightAt, raise }: AssembleInput) => {
+export const assemble = ({ records, outlines, joined, need, polygons, heightAt, raise, corridors }: AssembleInput) => {
   const lifted: (Raised & { id: string })[] = [];
-  let unsure = 0, high = 0;
+  let unsure = 0, high = 0, cut = 0;
   const repairs = { openChains: 0, thinFaces: 0, partsTooLow: 0, baseLowered: 0, noRoofFace: 0, mastsAdded: 0 };
   const outcomes = records.map((record, n): Outcome => {
     const id = record.struct_id;
@@ -380,7 +382,12 @@ export const assemble = ({ records, outlines, joined, need, polygons, heightAt, 
       shaped = walks.parts;
       unsure += walks.unsure;
       lifted.push(...walks.raised.map((r) => ({ ...r, id })));
+      const open = clearStreets(shaped, corridors, raise.elevationAt);
+      shaped = open.parts;
+      cut += open.removed;
+      lifted.push(...open.raised.map((r) => ({ ...r, id })));
     }
+    if (!shaped.length) return { id, dropped: 'entirely below the clearance of a street under a Plus 15 span' };
 
     const [cx, cz] = footprintCentre(shaped.map((p) => p.outer));
     const { ix, iz } = tileAt(cx, cz);
@@ -392,7 +399,8 @@ export const assemble = ({ records, outlines, joined, need, polygons, heightAt, 
       if (!ring) continue;
       const holes = part.holes.map((h) => toTileRing(simplify(h, 0.3), ox, oz, true)).filter((h) => h !== null);
       const top = Math.round((part.top - ORIGIN.elevation) * 10);
-      const bottom = part.bottom === undefined ? undefined : Math.round((part.bottom - ORIGIN.elevation) * 10);
+      // Rounded up, so clearances are never shaved.
+      const bottom = part.bottom === undefined ? undefined : Math.ceil((part.bottom - ORIGIN.elevation) * 10 - 1e-6);
       built.push({
         ring, ...(holes.length ? { holes } : {}), top,
         ...(bottom !== undefined && bottom > Math.round((base - ORIGIN.elevation) * 10) && bottom < top ? { bottom } : {}),
@@ -411,5 +419,5 @@ export const assemble = ({ records, outlines, joined, need, polygons, heightAt, 
     };
     return { id, built: { building, ix, iz, record }, source };
   });
-  return { outcomes, repairs, lifted, unsure, high };
+  return { outcomes, repairs, lifted, unsure, high, cut };
 };

@@ -27,18 +27,21 @@ Tasks in the same wave touch different folders and can run in parallel.
 - [x] **G2** Collision, landing, damage, fuel, wind. *Check:* tests for safe, hard and crash landings on ground and roofs
 
 ## M2 – Fly over Calgary (first fun gate)
-- [ ] **I1** (main) Real world loaded into sim and renderer. `buildingsNear` needs a grid (about 50 m cells). Retest flying under real skywalks
-- [ ] **R4** Tile streaming, far skyline, performance. *Check:* budgets met on a scripted flight across downtown
-- [ ] **R5** Landmarks: Calgary Tower, Saddledome, Peace Bridge, The Bow
-- [ ] **V1** (verifier) Fly-through, screenshots of five known viewpoints
+- [x] **I1** (main) Real world loaded into sim and renderer. `buildingsNear` needs a grid (about 50 m cells). Retest flying under real skywalks
+- [x] **R4** Tile streaming, far skyline, performance. *Check:* budgets met on a scripted flight across downtown
+- [x] **R5** Landmarks: Calgary Tower, Saddledome, Peace Bridge, The Bow
+- [x] **V1** (verifier) Fly-through, screenshots of five known viewpoints
 
 Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts`):
-- [ ] **W5** Open the streets still walled off by skywalk buildings (1427204, 2482123, 2482152, 2482149, 2482071, 2476634). *Check:* `views.ts blocked` shows open air; all Plus 15 spans over streets are clear
-- [ ] **F6** (main) Contract: should bridges stop the helicopter? Today it flies through them
-- [ ] **R10** Bridge piers spaced along the whole road (none appear on real bridges); pad markings at base and hospital; downtown ground less like sand; triangles under 1.5 million (now 1.555)
+- [x] **W5** Open the streets still walled off by skywalk buildings (1427204, 2482123, 2482152, 2482149, 2482071, 2476634). *Check:* `views.ts blocked` shows open air; all Plus 15 spans over streets are clear
+- [x] **F6** (main) Contract: bridges are solid, through `World.decksNear`
+- [x] **G9** Collide with and land on bridges. *Check:* fly under, land on, and hit a real Bow River bridge
+- [x] **R10** Bridge piers spaced along the whole road (none appear on real bridges); pad markings at base and hospital; downtown ground less like sand; triangles under 1.5 million (now 1.555)
 - The Peace Bridge has no data at all, so R5 models it by hand. The Saddledome needs its saddle roof.
 - `tests/e2e/world.ts` has a working loader for I1 to start from.
-- Later: roads running into buildings near Foothills; river beyond the map edge; one 48 ms frame seen after a respawn
+- Later: 584 m of road still runs into 36 buildings (validator lists them); 13 spots with overlapping parallel bridge decks; river beyond the map edge; one 48 ms frame seen after a respawn
+
+- Later: hitting a bridge side at 20 m/s costs about 54 damage, maybe harsh; the camera can swing to the side under bridges; Safari, Firefox, gamepads and slower laptops are untested
 
 **Gate – you play it.** Is ten minutes of flying fun with no missions? Do you recognize the city? Tune until yes. Do not start M3 before that.
 

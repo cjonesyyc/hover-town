@@ -134,6 +134,15 @@ export interface Network { x: number[]; z: number[]; pieces: Piece[] }
 
 /** Splits lines where they share a vertex, and adds points so none are more than 8 m apart. */
 export const buildNetwork = (lines: readonly Line[], separated: ReadonlyMap<Line, ReadonlySet<number>> = new Map()): Network => {
+  // Vertices that count as one are put in exactly one place, so copies of them still coincide.
+  const places = new Map<string, Point>();
+  for (const { pts } of lines) {
+    pts.forEach((p, i) => {
+      const first = places.get(keyOf(p));
+      if (first) pts[i] = first;
+      else places.set(keyOf(p), p);
+    });
+  }
   const uses = new Map<string, number>();
   // A road carried over another has its own copy of the vertex they share.
   const keyAt = (line: Line, i: number) => keyOf(line.pts[i]!) + (separated.get(line)?.has(i) ? '^' : '');

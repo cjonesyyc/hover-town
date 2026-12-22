@@ -35,6 +35,8 @@ export interface Surroundings {
   wind: Vec3;
   /** Natural ground, used to climb over hills ahead. */
   terrainAt(x: number, z: number): number;
+  /** The bridge surface at a point if it is no higher than `limit`, else −Infinity. Leave out when not above a bridge. */
+  deckAt?(x: number, z: number, limit: number): number;
 }
 
 export const createFlight = (pos: Vec3, heading = 0): FlightState => ({
@@ -57,8 +59,19 @@ const pushFor = (speed: number, wanted: number): number => {
 const hillClimb = (s: FlightState, around: Surroundings): number => {
   let needed = -Infinity;
   const clearance = Math.max(s.clearance, Math.min(HEIGHT.hillClearance, Math.hypot(s.vel.x, s.vel.z) * HEIGHT.speedClearance));
+  const above = s.pos.y - GROUND.skids - around.below;
+  const deckClearance = Math.max(Math.min(clearance, above), Math.min(clearance, Math.hypot(s.vel.x, s.vel.z) * HEIGHT.speedClearance));
+  const stride = Math.hypot(s.vel.x, s.vel.z) * HEIGHT.hillLookStep;
+  let level = around.below;
   for (let t = HEIGHT.hillLookStep; t <= HEIGHT.hillLook; t += HEIGHT.hillLookStep) {
-    const ground = around.terrainAt(s.pos.x + s.vel.x * t, s.pos.z + s.vel.z * t);
+    const x = s.pos.x + s.vel.x * t, z = s.pos.z + s.vel.z * t;
+    const ground = around.terrainAt(x, z);
+    if (around.deckAt) {
+      const deck = around.deckAt(x, z, level + HEIGHT.deckRise * stride + GROUND.step);
+      if (deck > -Infinity) level = deck;
+      // Along a bridge it keeps the height it has over the road, so arriving over one never throws it up.
+      needed = Math.max(needed, (deck + GROUND.skids + deckClearance - s.pos.y) / t);
+    }
     needed = Math.max(needed, (ground + GROUND.skids + clearance - s.pos.y) / t);
   }
   return Math.min(needed, HEIGHT.hillClimb);

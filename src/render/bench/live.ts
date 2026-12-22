@@ -140,7 +140,7 @@ try {
     page.on('pageerror', (e) => problems.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
     try {
-      await page.goto(server.resolvedUrls!.local[0]!);
+      await page.goto(`${server.resolvedUrls!.local[0]!}?world=fake`);
       await page.waitForSelector('html[data-state="ready"]', { state: 'attached', timeout: 20_000 });
       const note = await run(page);
       const heli = await page.evaluate(() => (globalThis as unknown as { __snap: Snapshot }).__snap.heli);

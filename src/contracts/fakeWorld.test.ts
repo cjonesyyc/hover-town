@@ -84,6 +84,9 @@ describe('fake world', () => {
     const lines = tiles.flatMap((t) => t.roads).filter((r) => r.deck);
     expect(lines).toHaveLength(1);
     expect(lines[0]!.deck).toHaveLength(lines[0]!.pts.length / 2);
+    const spans = world.decksNear(125, z, 10);
+    expect(spans).toHaveLength(3);
+    expect(spans.some(({ a, b }) => a.x === 125 && a.z < z && b.z > z && a.y > 7.9)).toBe(true);
   });
   it('lists every building over 30 m in the skyline', () => {
     const tall = boxes.filter(({ b }) => b.parts.some((p) => p.top - b.base > 300)).map(({ b }) => b.id).sort();

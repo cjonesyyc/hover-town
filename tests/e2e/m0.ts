@@ -176,7 +176,7 @@ try {
       page.on('pageerror', (e) => problems.push(e.message));
       page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
       if (init) await page.addInitScript(init);
-      await page.goto(url + query);
+      await page.goto(url + (query || '?world=fake'));
       await page.waitForSelector(`html[data-state="${errorPage ? 'error' : 'ready'}"]`, { state: 'attached', timeout: 20_000 });
       const note = await run(page);
       expect(problems.length === 0, `console errors: ${problems.join(' | ')}`);
