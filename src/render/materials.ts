@@ -169,9 +169,9 @@ export const personMaterial = (time: THREE.IUniform<number>) => shader(
   { uTime: time }, { transparent: true },
 );
 
-const SIGNAL = 'vec3(1.0, 0.45, 0.08)';
+export const SIGNAL = new THREE.Vector3(1, 0.45, 0.08), WET = new THREE.Vector3(0.16, 0.62, 1);
 /** Soft pillar of light over a target. Never thinner than a few pixels, clear at the foot so it hides nobody. */
-export const beamMaterial = (height: number) => shader(
+export const beamMaterial = (height: number, color: THREE.Vector3) => shader(
   `uniform float uFoot; out vec2 vSpot; out float vHigh;
   void main() {
     vec3 root = modelMatrix[3].xyz;
@@ -181,25 +181,25 @@ export const beamMaterial = (height: number) => shader(
     vSpot = position.xy; vHigh = position.y * ${height}.0 - uFoot;
     gl_Position = projectionMatrix * viewMatrix * vec4(root.x - to.y / d * position.x * half_, root.y + position.y * ${height}.0, root.z + to.x / d * position.x * half_, 1.0);
   }`,
-  `in vec2 vSpot; in float vHigh; uniform float uStrength; out vec4 outColor;
+  `in vec2 vSpot; in float vHigh; uniform float uStrength; uniform vec3 uColor; out vec4 outColor;
   void main() {
     float core = 1.0 - abs(vSpot.x);
     float a = uStrength * smoothstep(0.0, 0.7, core) * smoothstep(0.0, 14.0, vHigh) * (1.0 - vSpot.y * vSpot.y);
-    outColor = vec4(mix(${SIGNAL}, vec3(1.0, 0.86, 0.45), smoothstep(0.45, 1.0, core)), a);
+    outColor = vec4(mix(uColor, mix(uColor, vec3(1.0, 1.2, 0.75), 0.55), smoothstep(0.45, 1.0, core)), a);
   }`,
-  { uStrength: { value: 0 }, uFoot: { value: 5 } }, { transparent: true, depthWrite: false, side: THREE.DoubleSide },
+  { uStrength: { value: 0 }, uFoot: { value: 5 }, uColor: { value: color } }, { transparent: true, depthWrite: false, side: THREE.DoubleSide },
 );
 
-/** The landing circle: a firm orange edge with a dark outline and a tint that clears towards the middle. out = metres from the centre. */
-export const zoneMaterial = () => shader(
+/** The landing circle: a firm orange (or, over water, blue) edge with a dark outline and a tint that clears towards the middle. out = metres from the centre. */
+export const zoneMaterial = (color: THREE.Vector3) => shader(
   `${VERTEX_HEAD} in float out_; out float vOut; void main() { ${PLACE} vOut = out_; }`,
-  `${FRAGMENT_HEAD} in float vOut; uniform float uRadius; uniform float uStrength;
+  `${FRAGMENT_HEAD} in float vOut; uniform float uRadius; uniform float uStrength; uniform vec3 uColor;
   void main() {
     float k = clamp(vOut / uRadius, 0.0, 1.0);
-    vec4 c = vOut > uRadius ? vec4(0.16, 0.08, 0.05, 0.6) : vOut > uRadius - 1.3 ? vec4(${SIGNAL}, 0.92) : vec4(${SIGNAL}, 0.3 * k * k * k);
+    vec4 c = vOut > uRadius ? vec4(0.16, 0.08, 0.05, 0.6) : vOut > uRadius - 1.3 ? vec4(uColor, 0.92) : vec4(uColor, 0.3 * k * k * k);
     outColor = vec4(c.rgb, c.a * uStrength * (1.0 - smoothstep(380.0, 620.0, length(vToCamera))));
   }`,
-  { uRadius: { value: 1 }, uStrength: { value: 1 } },
+  { uRadius: { value: 1 }, uStrength: { value: 1 }, uColor: { value: color } },
   { transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 },
 );
 
@@ -221,25 +221,26 @@ export const blobMaterial = () => shader(
   { uStrength: { value: 0.5 } }, { transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 },
 );
 
-/** Camera-facing smoke, dust and spray. Fades by dropping pixels, so nothing needs sorting. */
+/** Camera-facing smoke, dust and spray, see-through with a chunky edge. Unsorted: neighbours look alike. Falling drops are drawn long. */
 export const puffMaterial = () => shader(
-  `${VERTEX_HEAD} in vec4 place; in vec4 paint; out vec2 vSpot; flat out vec4 vPaint;
+  `${VERTEX_HEAD} in vec4 place; in vec4 paint; in float drop; out vec2 vSpot; flat out vec4 vPaint;
   void main() {
     vec4 eye = viewMatrix * vec4(place.xyz, 1.0);
     eye.xy += position.xy * place.w;
+    eye.xyz += mat3(viewMatrix) * vec3(0.0, position.y * place.w * drop, 0.0);
     vToCamera = place.xyz - cameraPosition;
     vSpot = position.xy; vPaint = paint;
+    // Thin right in front of the camera, so nothing blocks the view.
+    vPaint.a *= smoothstep(2.0, 14.0, length(vToCamera));
     gl_Position = projectionMatrix * eye;
   }`,
   `${FRAGMENT_HEAD} in vec2 vSpot; flat in vec4 vPaint;
-  const int BAYER[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
   void main() {
     float r = length(vSpot);
-    ivec2 p = ivec2(gl_FragCoord.xy) & 3;
-    if (r > 1.0 || vPaint.a * (1.25 - r * 0.6) < (float(BAYER[p.y * 4 + p.x]) + 0.5) / 16.0) discard;
-    outColor = vec4(fogged(vPaint.rgb * (0.9 + 0.15 * vSpot.y), vToCamera), 1.0);
+    if (r > 1.0) discard;
+    outColor = vec4(fogged(vPaint.rgb * (0.9 + 0.15 * vSpot.y), vToCamera), min(1.0, vPaint.a) * (r > 0.8 ? 0.45 : r > 0.55 ? 0.8 : 1.0));
   }`,
-  {},
+  {}, { transparent: true, depthWrite: false },
 );
 
 /** Artificial horizon for the cockpit. uTilt = nose-up pitch and roll in radians. */
@@ -258,4 +259,96 @@ export const horizonMaterial = () => shader(
     outColor = vec4(r > 0.86 ? vec3(0.09, 0.1, 0.12) : color, 1.0);
   }`,
   { uTilt: { value: new THREE.Vector2() } },
+);
+
+/**
+ * Flames and smoke of several fires. seed = phase, two random numbers, rank; role = fire, 1 for a flame; spot = place on the roof.
+ * uFire = x, y, z, radius; uLook = flames, smoke, share of steam. A weaker fire has fewer and lower flames and a thinner, shorter, paler column.
+ */
+export const fireMaterial = (most: number, time: THREE.IUniform<number>) => shader(
+  `${VERTEX_HEAD} in vec4 seed; in vec2 role; in vec3 spot;
+  uniform vec4 uFire[${most}]; uniform vec4 uLook[${most}]; uniform vec2 uWind; uniform float uTime;
+  out vec2 vSpot; flat out vec4 vPaint; flat out vec2 vOwn;
+  void main() {
+    int f = int(role.x + 0.5);
+    vec4 fire = uFire[f]; vec3 look = uLook[f].xyz;
+    vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 world; float size;
+    vSpot = position.xy;
+    vOwn = vec2(role.y, seed.y);
+    if (role.y > 0.5) {
+      float show = smoothstep(seed.w - 0.12, seed.w + 0.02, look.x * 1.1) * step(0.004, look.x);
+      float beat = 0.8 + 0.2 * sin(uTime * (7.0 + 5.0 * seed.y) + seed.z * 40.0) + 0.12 * sin(uTime * 17.0 + seed.y * 30.0);
+      float high = (2.2 + fire.w * 0.42) * (0.6 + 0.8 * seed.z) * (0.45 + 0.55 * look.x) * beat * show;
+      size = (0.8 + fire.w * 0.1) * (0.7 + 0.6 * seed.y) * show;
+      // Upright, but tipped towards a camera overhead so it never becomes a line.
+      vec3 rise = normalize(vec3(0.0, 1.0, 0.0) + up * 1.4 * smoothstep(0.6, 0.98, abs(viewMatrix[1][2])));
+      vec3 lean = vec3(uWind.x, 0.0, uWind.y) * 0.05 * high * (position.y + 1.0) * 0.5;
+      world = fire.xyz + spot + right * position.x * size + rise * (position.y + 0.92) * 0.5 * high + lean;
+      vPaint = vec4(1.0, 1.0, 1.0, 1.0);
+    } else {
+      float life = 13.0 + 6.0 * seed.y, t = fract(uTime / life + seed.x);
+      float show = smoothstep(seed.w - 0.15, seed.w + 0.05, 0.25 + 0.95 * look.y) * step(0.002, look.y);
+      // Taller and wider from afar, as old games did, so it can be found from across the city.
+      float away = smoothstep(300.0, 1500.0, distance(fire.xyz, cameraPosition));
+      float tall = (55.0 + 135.0 * look.y) * (0.7 + 0.03 * fire.w) * (1.0 + 1.2 * away);
+      float climb = pow(t, 1.15), a = seed.z * 6.283;
+      vec2 curl = vec2(cos(a), sin(a)) * (fire.w * 0.4 + climb * tall * 0.07) + vec2(sin(uTime * 0.31 + seed.y * 9.0), cos(uTime * 0.27 + seed.z * 9.0)) * climb * 3.0;
+      vec2 blown = uWind * life * t * t * 0.8;
+      size = (fire.w * 0.42 + 1.4 + climb * tall * 0.11) * (0.75 + 0.5 * seed.y) * (0.6 + 0.4 * look.y) * (1.0 + 1.5 * away);
+      vec3 centre = fire.xyz + vec3(curl.x + blown.x, 1.5 + climb * tall, curl.y + blown.y);
+      world = centre + (right * position.x + up * position.y) * size;
+      // Black from a big fire, grey from a small one, white once water is on it.
+      vec3 tone = mix(vec3(0.38, 0.37, 0.37), vec3(0.12, 0.11, 0.12), look.y);
+      tone = mix(tone, vec3(0.93, 0.93, 0.92), look.z) + 0.16 * climb + 0.05 * (seed.z - 0.5);
+      tone = mix(tone, vec3(0.95, 0.42, 0.10), 0.75 * look.x * (1.0 - smoothstep(0.0, 0.07, t)) * (1.0 - look.z));
+      vPaint = vec4(tone, show * smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.45, 1.0, t)) * min(0.9, (0.5 + 0.38 * look.y) * (1.0 + 0.5 * away))
+        // Thin right in front of the camera, so a pilot over the fire still sees it.
+        * smoothstep(12.0, 60.0, distance(centre, cameraPosition)));
+    }
+    vToCamera = world - cameraPosition;
+    gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  }`,
+  `${FRAGMENT_HEAD} in vec2 vSpot; flat in vec4 vPaint; flat in vec2 vOwn; uniform float uTime;
+  void main() {
+    if (vOwn.x > 0.5) {
+      // A tongue in three flat colours that licks from side to side.
+      float v = vSpot.y * 0.5 + 0.5, bend = sin(v * 5.0 - uTime * 9.0 + vOwn.y * 30.0) * 0.28 * v;
+      float wide = sqrt(v + 0.05) * (1.0 - v) * 2.1;
+      float in_ = 1.0 - abs(vSpot.x + bend) / max(0.001, wide);
+      if (in_ < 0.0) discard;
+      vec3 color = in_ - v * 0.45 > 0.42 ? vec3(1.0, 0.94, 0.55) : in_ - v * 0.3 > 0.12 ? vec3(1.0, 0.65, 0.14) : vec3(0.90, 0.27, 0.07);
+      outColor = vec4(fogged(color, vToCamera), 0.95);
+      return;
+    }
+    float r = length(vSpot), a = atan(vSpot.y, vSpot.x);
+    // Lumpy round the edge, lit from above.
+    r += 0.07 * sin(a * 3.0 + vOwn.y * 40.0) + 0.05 * sin(a * 7.0 + vOwn.y * 90.0);
+    float solid = vPaint.a * (1.0 - smoothstep(0.55, 0.98, r));
+    if (solid < 0.004) discard;
+    outColor = vec4(fogged(vPaint.rgb * (0.95 + 0.17 * vSpot.y - 0.08 * vSpot.x), vToCamera), solid);
+  }`,
+  {
+    uFire: { value: Array.from({ length: most }, () => new THREE.Vector4()) }, uLook: { value: Array.from({ length: most }, () => new THREE.Vector4()) },
+    uWind: { value: new THREE.Vector2() }, uTime: time,
+  }, { transparent: true, depthWrite: false },
+);
+
+/** Sound rings that widen on their way down from the megaphone. rank = 0…1, one per ring. uReach = metres down to the ground. */
+export const shoutMaterial = (time: THREE.IUniform<number>) => shader(
+  `in float rank; uniform float uTime; uniform float uReach; uniform float uStrength; out vec2 vSpot; flat out float vFade;
+  void main() {
+    float t = fract(uTime * 0.9 + rank);
+    vSpot = position.xz;
+    vFade = uStrength * (1.0 - t * 0.75) * smoothstep(0.0, 0.08, t);
+    vec3 p = vec3(position.x, 0.0, position.z) * (0.8 + t * uReach * 0.32);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p.x, -1.2 - t * uReach, p.z, 1.0);
+  }`,
+  `in vec2 vSpot; flat in float vFade; out vec4 outColor;
+  void main() {
+    float r = length(vSpot);
+    if (r > 1.0 || r < 0.80) discard;
+    outColor = vec4(r > 0.95 || r < 0.84 ? vec3(0.20, 0.16, 0.05) : vec3(1.0, 0.92, 0.36), vFade);
+  }`,
+  { uTime: time, uReach: { value: 20 }, uStrength: { value: 0 } }, { transparent: true, depthWrite: false, side: THREE.DoubleSide },
 );

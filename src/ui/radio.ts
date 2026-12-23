@@ -33,13 +33,17 @@ export const createRadio = () => {
   const letters = (l: RadioLine) => l.lines.reduce((n, s) => n + s.length, 0);
   return {
     /** `cols` and `rows` are the room on screen; longer lines are shown in parts. */
-    hear(events: readonly GameEvent[], tick: number, cols: number, rows: number): void {
+    /** `about` names the place a line is about, when several calls run; '' = no need. */
+    hear(events: readonly GameEvent[], tick: number, cols: number, rows: number, about?: (mission: number) => string): void {
       for (const e of events) {
         // Falling into the river is also a crash, but the river is the better story.
         if (e.t === 'crash' && events.some((o) => o.t === 'splash')) continue;
         const dispatcher = 'text' in e;
-        const words = dispatcher ? plain(e.text) : NEWS[e.t];
+        let words = dispatcher ? plain(e.text) : NEWS[e.t];
         if (!words) continue;
+        const place = about && 'mission' in e ? plain(about(e.mission)) : '';
+        // The first line of a call already starts with its place.
+        if (place && !words.startsWith(`${place}:`)) words = `${place}: ${words}`;
         const all = wrap(words, cols);
         if (!dispatcher) {
           const news = { lines: all.slice(0, rows), dispatcher, heard: tick, shown: tick };

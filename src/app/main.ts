@@ -2,6 +2,8 @@ import { createFakeWorld } from '../contracts/fakeWorld.ts';
 import { listenForInput, toInput } from './input.ts';
 import { createLoop } from './loop.ts';
 import { readOptions } from './scenes.ts';
+import { createKeeper } from './keeper.ts';
+import type { Order, Snapshot } from '../contracts/index.ts';
 import type { CameraMode } from '../contracts/view.ts';
 import { createView } from '../render/index.ts';
 import { createSim } from '../sim/index.ts';
@@ -21,10 +23,12 @@ addEventListener('error', (e) => fail(e.error ?? e.message));
 addEventListener('unhandledrejection', (e) => fail(e.reason));
 
 const start = async () => {
-  const { scene, seed, freeze, world: name } = readOptions(location.search);
+  const { scene, seed, freeze, world: name, career, fresh } = readOptions(location.search);
   const progress = byId('progress');
   const world = name === 'fake' ? createFakeWorld() : await fetchWorld((share) => { progress.style.width = `${share * 100}%`; });
   const view = createView(byId('view'), byId('hud'), world, scene && 'fixed' in scene ? scene.fixed : undefined);
+  let shop: Snapshot['shop'] = null;
+  let order: Order | undefined;
   let camera: CameraMode = scene && 'follow' in scene ? scene.follow : 'chase';
   view.setCamera(camera);
   const fit = () => view.resize(innerWidth, innerHeight);
@@ -32,18 +36,48 @@ const start = async () => {
   fit();
 
   const input = freeze ? { read: () => toInput(new Set()), lookingDown: () => false } : listenForInput((action) => {
+    if (typeof action === 'number') { order = shop?.[action]?.order; return; }
     if (action === 'map') return view.toggleMap();
+    if (action === 'next') return view.nextCall();
     camera = camera === 'chase' ? 'cockpit' : 'chase';
     view.setCamera(camera);
   });
-  const advance = createLoop(createSim(world, seed), input.read);
+  // Test scenes, chosen seeds and the small city never touch the player's career.
+  const keeper = createKeeper(career ? () => localStorage : null);
+  if (fresh) {
+    keeper.forget();
+    // Otherwise a reload would throw the new career away as well.
+    const url = new URL(location.href);
+    url.searchParams.delete('new');
+    history.replaceState(null, '', url);
+  }
+  const sim = createSim(world, seed ?? keeper.seed(), keeper.load());
+  const advance = createLoop(sim, () => {
+    const read = order ? { ...input.read(), order } : input.read();
+    order = undefined;
+    return read;
+  });
+  addEventListener('pagehide', () => keeper.store(sim.save()));
   await view.ready();
   byId('loading').hidden = true;
 
+  let stopped = false;
+  addEventListener('storage', () => {
+    if (stopped || !keeper.replaced()) return;
+    stopped = true;
+    const box = byId('error');
+    box.hidden = false;
+    box.textContent = 'You opened the game in another tab, so this one has stopped. Reload this page to play here instead.';
+  });
+
   let last = performance.now();
   const draw = (now: number) => {
+    if (stopped) return;
     view.setLookDown(input.lookingDown());
-    view.render(advance(freeze ? 0 : (now - last) / 1000));
+    const frame = advance(freeze ? 0 : (now - last) / 1000);
+    shop = frame.curr.shop;
+    keeper.watch(frame.curr.tick, frame.events, sim);
+    view.render(frame);
     last = now;
     page.dataset.stats = JSON.stringify(view.stats());
     page.dataset.state = 'ready';

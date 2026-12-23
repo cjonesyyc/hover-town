@@ -12,8 +12,8 @@ const VIEWS: Record<string, FixedCamera> = {
 };
 const snapshot = (tick: number, pos: Vec3, heading: number): Snapshot => ({
   tick,
-  heli: { pos, vel: { x: 60, y: 0, z: 0 }, heading, pitch: 0.1, roll: 0, rotor: 1, fuel: 1, damage: 0, water: 0, passengers: 0, grounded: false, wrecked: false, model: '' },
-  missions: [], money: 0, reputation: 0, wind: { x: 0, y: 0, z: 0 }, cars: new Float32Array(), people: new Float32Array(), fires: [], events: [],
+  heli: { pos, vel: { x: 60, y: 0, z: 0 }, heading, pitch: 0.1, roll: 0, rotor: 1, fuel: 1, damage: 0, water: 0, bucket: false, pouring: false, shouting: false, passengers: 0, grounded: false, wrecked: false, model: 'magpie' },
+  missions: [], money: 0, reputation: 0, shop: null, wind: { x: 0, y: 0, z: 0 }, cars: new Float32Array(), people: new Float32Array(), fires: [], events: [],
 });
 const share = (list: number[], p: number) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))] ?? 0;
 

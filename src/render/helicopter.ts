@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { ModelId } from '../contracts/index.ts';
 import type { Rgb } from './look.ts';
 import { blobMaterial, discMaterial, horizonMaterial, propMaterial } from './materials.ts';
 import { Shape, type Point } from './shape.ts';
@@ -38,8 +39,47 @@ export const bodyShape = (): THREE.BufferGeometry => {
   return s.build();
 };
 
-const ROTOR_Y = 2.12;
-const RADIUS = 5.2;
+const TEAL: Rgb = [22, 104, 122], NIGHT: Rgb = [24, 52, 84], GOLD: Rgb = [248, 176, 56], CLOUD: Rgb = [246, 244, 234];
+/** The Chinook Arch: longer and taller, two engines, a row of cabin windows, twin fins, and a gold arch over a dark blue roof. */
+export const archShape = (): THREE.BufferGeometry => {
+  const s = new Shape();
+  s.loft([
+    [-3.75, 0.28, -0.6, -0.1], [-3.4, 0.8, -0.86, 0.4], [-2.6, 1.18, -0.98, 1.05], [-1.7, 1.3, -1, 1.4], [-0.75, 1.32, -1, 1.46], [-0.6, 1.32, -1, 1.46], [0.45, 1.32, -1, 1.46], [0.6, 1.32, -1, 1.46], [1.6, 1.26, -0.95, 1.42], [2.6, 0.75, -0.3, 1.25],
+  ], SIDES, (section, side) => {
+    const up = Math.cos(((side + 1) / SIDES) * 2 * Math.PI);
+    if (section <= 2 && up > -0.3) return section === 1 && up > 0.6 ? SHINE : GLASS;
+    // Cabin windows between narrow posts.
+    if ((section === 3 || section === 5 || section === 7) && up > -0.1 && up < 0.4) return GLASS;
+    if (up > 0.8) return NIGHT;
+    // The arch: a gold band between roof and windows, coming down behind the cabin.
+    if (up >= 0.4 || section === 8) return GOLD;
+    return up < -0.45 ? CLOUD : TEAL;
+  });
+  // Two engines side by side, their exhausts, and the mast between them.
+  for (const k of [-1, 1]) {
+    s.box(k * 0.62, 1.68, 0.55, 0.7, 0.55, 2.2, CLOUD).box(k * 0.62, 1.66, -0.6, 0.5, 0.36, 0.14, DARK).box(k * 0.72, 1.68, 1.85, 0.36, 0.34, 0.5, DARK);
+  }
+  s.box(0, 1.6, 0.3, 0.56, 0.4, 1.7, NIGHT).box(0, 2.05, 0.1, 0.22, 0.7, 0.22, METAL).box(0, 2.4, 0.1, 0.66, 0.2, 0.66, DARK);
+  s.loft([[2.3, 0.6, 0, 1.2], [4.2, 0.36, 0.36, 1.12], [5, 0.31, 0.45, 1.09], [7.4, 0.18, 0.62, 1.02]], 8, (section) => (section === 1 ? GOLD : TEAL));
+  // A wide tail wing with a fin at each end.
+  s.box(0, 0.86, 6.6, 3.3, 0.1, 0.75, TEAL);
+  for (const k of [-1, 1]) s.box(k * 1.65, 1.16, 6.65, 0.12, 1.35, 0.85, NIGHT, 0.4).box(k * 1.65, 1.9, 7.07, 0.13, 0.2, 0.86, GOLD);
+  s.box(0, 1.4, 7.25, 0.14, 0.9, 0.7, TEAL, 0.4);
+  const low = -SKIDS + 0.07;
+  for (const side of [-1, 1]) {
+    s.box(side * 1.38, low, 0.1, 0.14, 0.14, 4.9, METAL).box(side * 1.38, low + 0.15, -2.5, 0.14, 0.3, 0.16, METAL, -0.12);
+    for (const z of [-1.4, 1.4]) s.box(side * 1.38, -1.2, z, 0.1, 0.5, 0.12, DARK).box(side * 1.05, -1, z, 0.7, 0.11, 0.13, DARK);
+  }
+  s.box(0, -1.02, -2, 0.26, 0.18, 0.26, SHINE);
+  return s.build();
+};
+
+/** What differs between the two helicopters, metres. */
+interface Frame { body: () => THREE.BufferGeometry; mast: number; radius: number; blades: number; tail: readonly [number, number, number]; fan: number }
+const FRAMES: Record<ModelId, Frame> = {
+  magpie: { body: bodyShape, mast: 2.12, radius: 5.2, blades: 3, tail: [0.2, 0.95, 6.35], fan: 1.5 },
+  'chinook-arch': { body: archShape, mast: 2.46, radius: 6.3, blades: 4, tail: [0.26, 1.4, 7.4], fan: 1.7 },
+};
 /** Shadow cells per side. Each corner takes the height of what lies below it. */
 const CELLS = 8;
 
@@ -47,22 +87,28 @@ export const createHelicopter = () => {
   const material = propMaterial();
   const tint = material.uniforms.uTint!.value as THREE.Vector3;
   const disc = discMaterial();
-  const body = new THREE.Mesh(bodyShape(), material);
-
-  const blade = new Shape().box(0, 0, -RADIUS / 2, 0.3, 0.12, RADIUS, DARK).box(0, 0.002, -RADIUS + 0.2, 0.31, 0.13, 0.4, CREAM).build();
-  const blades = mergeGeometries([0, 1, 2].map((k) => blade.clone().rotateY((k * 2 * Math.PI) / 3)));
-  const rotor = new THREE.Mesh(blades, material);
-  rotor.position.set(0, ROTOR_Y, 0.1);
-  const tailBlades = new Shape().box(0, 0, 0, 0.05, 1.5, 0.14, DARK).box(0, 0, 0, 0.05, 0.14, 1.5, DARK).build();
-  const tail = new THREE.Mesh(tailBlades, material);
-  tail.position.set(0.2, 0.95, 6.35);
-  const discs = new THREE.Mesh(mergeGeometries([
-    new THREE.PlaneGeometry(RADIUS * 2, RADIUS * 2).rotateX(-Math.PI / 2).translate(0, ROTOR_Y, 0.1),
-    new THREE.PlaneGeometry(1.5, 1.5).rotateY(Math.PI / 2).translate(0.24, 0.95, 6.35),
-  ]), disc);
   const group = new THREE.Group();
   group.rotation.order = 'YXZ';
-  group.add(body, rotor, tail, discs);
+  const build = ({ body: shape, mast, radius, blades: many, tail: at, fan }: Frame) => {
+    const body = new THREE.Mesh(shape(), material);
+    const blade = new Shape().box(0, 0, -radius / 2, 0.3, 0.12, radius, DARK).box(0, 0.002, -radius + 0.2, 0.31, 0.13, 0.4, CREAM).build();
+    const rotor = new THREE.Mesh(mergeGeometries(Array.from({ length: many }, (_, k) => blade.clone().rotateY((k * 2 * Math.PI) / many))), material);
+    rotor.position.set(0, mast, 0.1);
+    const tail = new THREE.Mesh(new Shape().box(0, 0, 0, 0.05, fan, 0.14, DARK).box(0, 0, 0, 0.05, 0.14, fan, DARK).build(), material);
+    tail.position.set(...at);
+    const discs = new THREE.Mesh(mergeGeometries([
+      new THREE.PlaneGeometry(radius * 2, radius * 2).rotateX(-Math.PI / 2).translate(0, mast, 0.1),
+      new THREE.PlaneGeometry(fan, fan).rotateY(Math.PI / 2).translate(at[0] + 0.04, at[1], at[2]),
+    ]), disc);
+    const whole = new THREE.Group();
+    whole.visible = false;
+    whole.add(body, rotor, tail, discs);
+    group.add(whole);
+    return { whole, body, rotor, tail, discs };
+  };
+  const frames = { magpie: build(FRAMES.magpie), 'chinook-arch': build(FRAMES['chinook-arch']) } satisfies Record<ModelId, unknown>;
+  let model: ModelId = 'magpie', now = frames.magpie;
+  now.whole.visible = true;
 
   const side = CELLS + 1;
   const spots = new Float32Array(side * side * 3);
@@ -82,27 +128,34 @@ export const createHelicopter = () => {
   let spin = 0.4;
   return {
     group, shadow,
+    setModel: (m: ModelId) => {
+      if (m === model) return;
+      now.whole.visible = false;
+      model = m;
+      now = frames[m];
+      now.whole.visible = true;
+    },
     /**
      * From the cockpit only the blur of the rotor overhead is drawn. From above the cabin is half see-through,
      * so the skids and the ground under them show; through the floor only the skids are left.
      */
     setLook: (from: 'outside' | 'cockpit' | 'above' | 'floor') => {
-      body.visible = from !== 'cockpit';
-      tail.visible = rotor.visible = from === 'outside' || from === 'above';
-      discs.visible = from !== 'floor';
+      now.body.visible = from !== 'cockpit';
+      now.tail.visible = now.rotor.visible = from === 'outside' || from === 'above';
+      now.discs.visible = from !== 'floor';
       material.uniforms.uClear!.value = from === 'above' ? 0.5 : from === 'floor' ? 1 : 0;
     },
     animate: (effort: number, wrecked: boolean, dt: number) => {
       spin = (spin + dt * (wrecked ? 0 : 8 + effort * 26)) % (2 * Math.PI);
       // Bent and still after a crash, and sooty.
-      rotor.rotation.set(wrecked ? 0.16 : 0, spin, wrecked ? -0.1 : 0);
-      tail.rotation.x = spin * 3;
+      now.rotor.rotation.set(wrecked ? 0.16 : 0, spin, wrecked ? -0.1 : 0);
+      now.tail.rotation.x = spin * 3;
       disc.uniforms.uStrength!.value = wrecked ? 0 : 1;
       if (wrecked) tint.set(0.34, 0.33, 0.35); else tint.set(1, 1, 1);
     },
     /** Drapes the shadow over ground and roofs. Fainter and wider with height. */
     placeShadow: (x: number, z: number, above: number, floor: (x: number, z: number) => number) => {
-      const size = 9 + Math.min(12, above * 0.08);
+      const size = FRAMES[model].radius * 1.73 + Math.min(12, above * 0.08);
       shadow.position.set(x, 0, z);
       shadowMaterial.uniforms.uStrength!.value = 0.55 / (1 + above / 80);
       for (let j = 0, n = 0; j < side; j++) for (let i = 0; i < side; i++, n++) {
@@ -120,7 +173,7 @@ export const createHelicopter = () => {
       spotAttribute.needsUpdate = true;
       indexAttribute.needsUpdate = true;
     },
-    dispose: () => { for (const d of [body.geometry, blades, tailBlades, discs.geometry, shadowGeometry, material, disc, shadowMaterial]) d.dispose(); },
+    dispose: () => { for (const f of Object.values(frames)) for (const m of [f.body, f.rotor, f.tail, f.discs]) m.geometry.dispose(); for (const d of [shadowGeometry, material, disc, shadowMaterial]) d.dispose(); },
   };
 };
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createFakeWorld } from '../contracts/fakeWorld.ts';
 import type { Sim } from '../contracts/index.ts';
 import { toInput } from './input.ts';
+import { createKeeper } from './keeper.ts';
 import { createLoop, STEP } from './loop.ts';
 import { createSim } from '../sim/index.ts';
 import { readOptions } from './scenes.ts';
@@ -55,11 +56,51 @@ describe('page options', () => {
     expect(readOptions('?scene=cockpit')).toMatchObject({ world: 'calgary', scene: { follow: 'cockpit' } });
     expect(readOptions('?scene=fake').world).toBe('fake');
     expect(readOptions('?world=fake').world).toBe('fake');
-    expect(readOptions('')).toMatchObject({ seed: 1, freeze: false, scene: undefined, world: 'calgary' });
+    expect(readOptions('')).toMatchObject({ seed: undefined, career: true, freeze: false, scene: undefined, world: 'calgary' });
+  });
+  it('keeps test pages away from the saved career', () => {
+    for (const search of ['?seed=1', '?world=fake', '?scene=chase', '?freeze=1']) expect(readOptions(search)).toMatchObject({ career: false });
+    expect(readOptions('?world=fake').seed).toBe(1);
   });
   it('rejects unknown scenes and bad seeds', () => {
     expect(() => readOptions('?scene=nope')).toThrow(/Unknown scene "nope".*fake/);
     expect(() => readOptions('?seed=abc')).toThrow(/seed/);
     expect(() => readOptions('?world=mars')).toThrow(/calgary, fake/);
+  });
+});
+
+describe('keeper', () => {
+  const memory = () => {
+    const kept = new Map<string, string>();
+    return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } };
+  };
+  const sim = { save: () => 'career' };
+  it('saves on news and every ten seconds, and forgets when asked', () => {
+    const keeper = createKeeper(memory);
+    const store = memory(), same = createKeeper(() => store);
+    expect(keeper.load()).toBeUndefined();
+    same.watch(10, [], sim);
+    expect(same.load()).toBeUndefined();
+    same.watch(11, [{ t: 'order', ok: true, amount: 5, text: '' }], sim);
+    expect(same.load()).toBe('career');
+    same.forget();
+    same.watch(300, [], sim);
+    expect(same.load()).toBeUndefined();
+    same.watch(620, [], sim);
+    expect(same.load()).toBe('career');
+  });
+  it('lets only the newest tab save', () => {
+    const store = memory(), old = createKeeper(() => store);
+    old.store('early');
+    const newer = createKeeper(() => store);
+    expect(newer.load()).toBe('early');
+    newer.store('late');
+    old.store('stale');
+    expect([newer.load(), old.replaced(), newer.replaced()]).toEqual(['late', true, false]);
+  });
+  it('plays on when the browser refuses storage', () => {
+    const keeper = createKeeper(() => { throw new Error('blocked'); });
+    expect(() => { keeper.watch(700, [], sim); keeper.forget(); keeper.store('x'); }).not.toThrow();
+    expect(keeper.load()).toBeUndefined();
   });
 });

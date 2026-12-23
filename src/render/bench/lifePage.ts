@@ -1,10 +1,10 @@
 // Made-up traffic, people and calls on the real map, in the real view. See life.ts for how it is run.
 import { arrived, IDLE, steer, type Goal } from '../../../tests/e2e/pilot.ts';
-import { createSim } from '../../sim/index.ts';
 import type { GameEvent, Heli, Mission, Snapshot } from '../../contracts/index.ts';
 import type { CameraMode, FixedCamera } from '../../contracts/view.ts';
 import { loadWorld } from '../../world/load.ts';
 import { pixelScale } from '../retro.ts';
+import { createObstacles } from '../obstacles.ts';
 import { createGameView } from '../view.ts';
 import { madeUpCars, madeUpPeople, type Crowd } from './madeUp.ts';
 
@@ -26,6 +26,20 @@ export interface Setup {
   /** m/s downwards, all the time. */
   sink?: number;
   wrecked?: boolean;
+  /** Anything else about the helicopter. `vel` also moves it. */
+  more?: Partial<Pick<Heli, 'vel' | 'water' | 'bucket' | 'pouring' | 'shouting' | 'model' | 'damage' | 'fuel' | 'grounded'>>;
+  /** Fires on the roofs at these places; `y` is found. */
+  fires?: { x: number; z: number; radius: number; heat: number }[];
+  /** More calls after the first. */
+  others?: Setup['mission'][];
+  shop?: Snapshot['shop'];
+  money?: number;
+  reputation?: number;
+  wind?: { x: number; y: number; z: number };
+  /** Shares of a bucket that run in per second. */
+  filling?: number;
+  /** Presses of N. */
+  next?: number;
 }
 
 const world = await loadWorld(async (name) => (await fetch(new URL(name, new URL('/world/', location.href)))).arrayBuffer());
@@ -40,37 +54,51 @@ const start = async (s: Setup) => {
   view.resize(innerWidth, innerHeight);
   const { x, z, heading } = s.heli;
   const pos = { x, y: s.heli.y ?? world.heightAt(x, z) + s.heli.up + 1.5, z };
-  const heli: Heli = { pos, vel: { x: 0, y: -(s.sink ?? 0), z: 0 }, heading, pitch: 0, roll: 0, rotor: 0.6, fuel: 0.7, damage: 0, water: 0, passengers: 0, grounded: s.heli.up < 0.1, wrecked: s.wrecked ?? false, model: 'magpie' };
+  const heli: Heli = { pos, vel: { x: 0, y: -(s.sink ?? 0), z: 0 }, heading, pitch: 0, roll: 0, rotor: 0.6, fuel: 0.7, damage: 0, water: 0, bucket: false, pouring: false, shouting: false, passengers: 0, grounded: s.heli.up < 0.1, wrecked: s.wrecked ?? false, model: 'magpie', ...s.more };
   const cars = madeUpCars(world, cam ? cam.lookAt : pos, s.cars, s.reach ?? 450);
   const people = s.crowd ? madeUpPeople(world, s.crowd, s.crowd.list) : () => new Float32Array();
-  let mission: Mission | null = null;
-  if (s.mission) {
-    const { x: mx, z: mz, y, ...rest } = s.mission;
-    mission = { id: 1, type: 'medevac', stage: 'reach', radius: 25, place: 'Beltline', timeLeft: 95, timeLimit: 180, reward: 860, status: 'active', progress: 0, ...rest, target: { x: mx, y: y ?? world.heightAt(mx, mz), z: mz } };
-  }
+  const roofs = createObstacles(world);
+  const roof = (x: number, z: number) => { roofs.gather(x, z); return roofs.floor(x, z, 1000); };
+  const fires = (s.fires ?? []).map((f, i) => ({ building: i + 1, at: { x: f.x, y: roof(f.x, f.z), z: f.z }, radius: f.radius, heat: f.heat }));
+  const makeCall = ({ x: mx, z: mz, y, ...rest }: NonNullable<Setup['mission']>, id: number): Mission => ({
+    id, type: 'medevac', stage: 'reach', radius: 25, place: 'Beltline', timeLeft: 95, timeLimit: 180, reward: 860, status: 'active', progress: 0, ...rest,
+    target: { x: mx, y: y ?? (rest.type === 'fire' ? roof(mx, mz) : world.heightAt(mx, mz)), z: mz },
+  });
+  let mission = s.mission ? makeCall(s.mission, 1) : null;
+  const others = (s.others ?? []).map((m, i) => makeCall(m!, i + 2));
+  const now = { money: s.money ?? 1240, reputation: s.reputation ?? 0, shop: s.shop ?? null, wind: s.wind ?? { x: 0, y: 0, z: 0 }, fires };
   let tick = 600;
   const step = (events: readonly GameEvent[] = []): Snapshot => {
     tick++;
-    pos.y -= (s.sink ?? 0) / 60;
+    if (s.more?.vel) { pos.x += heli.vel.x / 60; pos.y += heli.vel.y / 60; pos.z += heli.vel.z / 60; } else pos.y -= (s.sink ?? 0) / 60;
+    heli.water = Math.min(1, heli.water + (s.filling ?? 0) / 60);
     if (mission) mission = { ...mission, timeLeft: Math.max(0, mission.timeLeft - 1 / 60) };
-    return { tick, heli: { ...heli, pos: { ...heli.pos } }, missions: mission ? [mission] : [], money: 1240, reputation: 0, wind: { x: 0, y: 0, z: 0 }, cars: cars(1 / 60), people: people(tick / 60), fires: [], events };
+    return { tick, heli: { ...heli, pos: { ...heli.pos } }, missions: mission ? [mission, ...others] : [], ...now, cars: cars(1 / 60), people: people(tick / 60), events };
   };
   let prev = step(), curr = step();
   await view.ready();
   if (s.map) view.toggleMap();
   view.setLookDown(s.down ?? false);
   const next = (events: readonly GameEvent[] = []) => { prev = curr; curr = step(events); view.render({ prev, curr, alpha: 1, events }); };
+  // A little speed for a moment ends the opening shot, unless it is parked.
+  if (!cam && s.heli.up > 0.1) { heli.vel = { ...heli.vel, x: heli.vel.x + 4 }; next(); heli.vel = { ...heli.vel, x: heli.vel.x - 4 }; }
   next(s.events);
+  for (let i = 0; i < (s.next ?? 0); i++) { view.nextCall(); next(); }
   return {
     run: async (frames: number) => { for (let i = 0; i < frames; i++) { await frame(); next(); } return view.stats(); },
     setMission: (change: Partial<Mission>) => { mission = mission && { ...mission, ...change }; },
+    /** Changes the helicopter, the fires (by position in the list) or the rest of the snapshot. */
+    change: (h: Partial<Heli>, rest: Partial<Pick<Snapshot, 'money' | 'reputation' | 'shop' | 'fires'>> = {}) => { Object.assign(heli, h); Object.assign(now, rest); },
+    fires,
     tell: (events: GameEvent[]) => next(events),
     /** Time spent in the view's own code per frame while the helicopter flies on, in milliseconds. */
     time: async (frames: number, speed: number) => {
-      const cpu: number[] = [];
-      let calls = 0, triangles = 0;
+      const cpu: number[] = [], gaps: number[] = [];
+      let calls = 0, triangles = 0, was = await frame();
       for (let i = 0; i < frames; i++) {
-        await frame();
+        const at = await frame();
+        gaps.push(at - was);
+        was = at;
         heli.pos.x += Math.sin(heading) * speed / 60; heli.pos.z -= Math.cos(heading) * speed / 60;
         prev = curr; curr = step();
         const t = performance.now();
@@ -79,7 +107,7 @@ const start = async (s: Setup) => {
         const n = view.stats();
         calls = Math.max(calls, n.drawCalls); triangles = Math.max(triangles, n.triangles);
       }
-      return { median: share(cpu, 0.5), p99: share(cpu, 0.99), max: share(cpu, 1), over8: cpu.filter((v) => v > 8).length, calls, triangles };
+      return { median: share(cpu, 0.5), p99: share(cpu, 0.99), max: share(cpu, 1), over8: cpu.filter((v) => v > 8).length, calls, triangles, gapMedian: share(gaps, 0.5), gapP99: share(gaps, 0.99), over20: gaps.filter((g) => g > 20).length };
     },
     /** Share of picture pixels a frame that jump and come straight back, as in tests/e2e/shimmer.ts, while the camera glides. */
     shimmer: async (move: [number, number, number], frames = 60) => {
@@ -112,6 +140,8 @@ const play = async (follow: CameraMode, seed: number) => {
   const view = createGameView(canvas, document.getElementById('hud')!, world);
   view.setCamera(follow);
   view.resize(innerWidth, innerHeight);
+  // Only here, so the made-up pictures also work while the sim is being rebuilt.
+  const { createSim } = await import('../../sim/index.ts');
   const sim = createSim(world, seed);
   let last = sim.step(IDLE), prev = last;
   const log: string[] = [];
@@ -164,7 +194,35 @@ const play = async (follow: CameraMode, seed: number) => {
     settle: async (n: number) => { for (let i = 0; i < n; i++) { await frame(); step(null); show(); } return view.stats(); },
   };
 };
+/** Plays a fire or jam in the real sim without drawing and keeps every snapshot, to show any part of it afterwards. */
+const record = async (follow: CameraMode, type: 'fire' | 'jam', seed: number) => {
+  const { pilotWith, fightFire, clearJam, goHome, ask } = await import('../../sim/testCalls.ts');
+  const view = createGameView(canvas, document.getElementById('hud')!, world);
+  view.setCamera(follow);
+  view.resize(innerWidth, innerHeight);
+  const { p, m } = pilotWith(world, type, { money: 16_000, reputation: 30 }, seed);
+  const film: Snapshot[] = [];
+  const fly = p.fly;
+  p.fly = (seconds, controls, watch) => fly(seconds, controls, (h) => { film.push(p.last); watch?.(h); });
+  p.fly(1);
+  const result = type === 'fire' ? fightFire(p, m) : clearJam(p, m);
+  p.fly(3);
+  const home = goHome(p);
+  p.fly(2);
+  for (const order of [{ do: 'refuel' }, { do: 'buy', model: 'chinook-arch' }, { do: 'fly', model: 'magpie' }, { do: 'buy', model: 'chinook-arch' }] as const) { ask(p, order); p.fly(3); }
+  await view.ready();
+  let at = 1;
+  const show = () => { at = Math.min(at + 1, film.length - 1); view.render({ prev: film[at - 1]!, curr: film[at]!, alpha: 1, events: film[at]!.events }); };
+  return {
+    result, home, length: film.length, view,
+    said: film.flatMap((s) => s.events.flatMap((e) => ('text' in e ? [`${Math.round(s.tick / 60)}s ${e.t}: ${e.text}`] : e.t === 'drench' ? [] : [`${Math.round(s.tick / 60)}s ${e.t}`]))),
+    /** Index of the first snapshot from `from` on for which the code is true. */
+    find: (code: string, from = 0): number => { const test = new Function('s', `return ${code}`) as (s: Snapshot) => boolean; for (let i = from; i < film.length; i++) if (test(film[i]!)) return i; return -1; },
+    /** Plays `lead` snapshots before `to` in real time and stops there. */
+    playTo: async (to: number, lead = 150) => { at = Math.max(1, to - lead); while (at < to) { await frame(); show(); } return { ...view.stats(), tick: film[at]!.tick, heat: film[at]!.fires.map((f) => Math.round(f.heat * 100)), water: film[at]!.heli.water, money: film[at]!.money, reputation: film[at]!.reputation }; },
+  };
+};
 export type Play = Awaited<ReturnType<typeof play>>;
 export type Life = Awaited<ReturnType<typeof start>>;
-Object.assign(globalThis, { start, play });
+Object.assign(globalThis, { start, play, record });
 document.documentElement.dataset.state = 'ready';

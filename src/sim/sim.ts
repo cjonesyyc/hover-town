@@ -1,12 +1,15 @@
 import { Surface, type CreateSim, type GameEvent, type Heli, type Input } from '../contracts/index.ts';
+import { createBucket } from './bucket.ts';
 import { contains, createDeckFinder, createPrismFinder, isPier, topAt } from './buildings.ts';
+import { bill, crashed, gainReputation, loadCareer, luckOf, saveCareer } from './career.ts';
 import { ceilingOver, easeAtEdge, floorUnder, hitUnderside, hitWalls, slide, touchDown, type Contact, type WallHit } from './contact.ts';
 import { createFlight, loadOf, stepFlight, type Surroundings } from './flight.ts';
 import { axis, clamp, follow, wrapAngle } from './math.ts';
 import { createDirector } from './missions/director.ts';
+import { offersFor, place } from './shop.ts';
 import { createSlots } from './slots.ts';
 import { createTraffic, type Obstacle } from './traffic.ts';
-import { BODY, CALLS, CRASH, DAMAGE, DT, FUEL, GROUND, HEIGHT, MAGPIE, ROTOR, SERVICE, START, TRAFFIC, WALKERS } from './tuning.ts';
+import { BODY, BUCKET, CALLS, CRASH, DAMAGE, DT, FUEL, GROUND, HEIGHT, MODELS, ROTOR, START, TRAFFIC, WALKERS } from './tuning.ts';
 import { createWalkers } from './walkers.ts';
 import { createWind } from './wind.ts';
 
@@ -19,17 +22,16 @@ const withoutFuel = (input: Input): Input => ({
   ...input, lift: FUEL.emptyLift, pitch: axis(input.pitch) * FUEL.emptyStick, strafe: axis(input.strafe) * FUEL.emptyStick,
 });
 
-/** The save string is not used yet; G7 brings saving. */
-export const createSim: CreateSim = (world, seed) => {
+export const createSim: CreateSim = (world, seed, save) => {
+  const career = loadCareer(seed, save), luck = luckOf(career);
   const bases = world.places.filter((p) => p.kind === 'base');
   const home = bases[0];
   if (!home) throw new Error('The world has no base to start from');
-  const model = MAGPIE;
   const findParts = createPrismFinder(world);
   const findDecks = createDeckFinder(world);
   const findPrisms = (x: number, z: number, r: number) => [...findParts(x, z, r), ...findDecks(x, z, r)];
   // Buildings only: bridges are too flat to make gusts and their piers too thin.
-  const blow = createWind(seed, world.heightAt, createPrismFinder(world, (b) => !isPier(b)));
+  const blow = createWind(luck, world.heightAt, createPrismFinder(world, (b) => !isPier(b)));
   /** Highest bridge surface at a point that is no higher than the limit, on a bridge that runs the way it flies. */
   const deckAt = (x: number, z: number, limit: number) => {
     const speed = Math.hypot(s.vel.x, s.vel.z);
@@ -48,11 +50,14 @@ export const createSim: CreateSim = (world, seed) => {
 
   let s = aboveBase();
   const crowd = createSlots(WALKERS.most + CALLS.slots);
-  const director = createDirector(world, seed, home, findPrisms, crowd, model.seats);
-  const stepTraffic = createTraffic(world, seed);
-  const stepWalkers = createWalkers(world, seed, findParts, crowd);
-  let money = 0;
-  let stock = { fuel: 1, damage: 0, water: 0, passengers: 0 };
+  const director = createDirector(world, luck, home, findPrisms, crowd, career);
+  const traffic = createTraffic(world, luck);
+  const stepWalkers = createWalkers(world, luck, findParts, crowd);
+  const bucket = createBucket();
+  let bucketOut = false;
+  /** What it carries. Fuel and damage belong to the career. */
+  let water = 0, passengers = 0;
+  const craft = () => career.hangar[career.flying]!;
   let tick = 0;
   /** Seconds until the wreck is replaced; 0 while flying. */
   let wreck = 0;
@@ -68,6 +73,7 @@ export const createSim: CreateSim = (world, seed) => {
   let loudest = 0;
   /** Seconds spent down without fuel away from base. */
   let stranded = 0;
+  const atBase = () => s.grounded && wreck === 0 && bases.some((b) => Math.hypot(b.pos.x - s.pos.x, b.pos.z - s.pos.z) <= b.radius);
 
   /** Move, then settle walls and undersides before floors so the floor is judged where it really ends up. */
   const settle = (move: () => void, steering = false, stick = steering): { wall: WallHit | null; contact: Contact | null } => {
@@ -93,6 +99,9 @@ export const createSim: CreateSim = (world, seed) => {
 
   const respawn = (events: GameEvent[]) => {
     s = aboveBase();
+    Object.assign(craft(), { fuel: 1 });
+    water = 0;
+    bucket.empty();
     sinceSlip = Infinity;
     lean = { x: 0, z: 0, age: Infinity };
     wedged = false;
@@ -103,12 +112,13 @@ export const createSim: CreateSim = (world, seed) => {
   };
 
   const fly = (input: Input, around: Surroundings, events: GameEvent[]) => {
+    const stock = craft();
     const control = stock.fuel > 0 ? input : withoutFuel(input);
     // With the stick held and no descend, the pilot is flying off the rim, so slipping would only fight them.
     const stick = Math.hypot(axis(control.pitch), axis(control.strafe)) > 0;
     const steering = stick && axis(control.lift) >= 0;
     const wasSlipping = sinceSlip < GROUND.wedgeTime;
-    const { wall, contact } = settle(() => stepFlight(s, control, around, model, loadOf(stock.passengers, stock.water), DT), steering, stick);
+    const { wall, contact } = settle(() => stepFlight(s, control, around, MODELS[career.flying], loadOf(passengers, water), DT), steering, stick);
     const at = { ...s.pos };
     let harm = wall ? cost(wall.speed, wasSlipping ? DAMAGE.safeWallSlipping : DAMAGE.safeWall, DAMAGE.crashWall, DAMAGE.perWall) : 0;
     // Damage always counts, but a long scrape is announced once, and again only when a hit is harder.
@@ -130,19 +140,19 @@ export const createSim: CreateSim = (world, seed) => {
     if (stock.damage >= 100) {
       events.push({ t: 'crash', at });
       wreck = CRASH.pause;
+      const amount = crashed(career);
+      if (amount > 0) events.push({ t: 'bill', amount, text: 'Crash! Insurance pays the rest.' });
       return;
     }
     if (bump) events.push({ t: 'bump', at: bump.at });
 
     stock.fuel = Math.max(0, stock.fuel - (s.rotor / FUEL.effort) * (DT / FUEL.lasts));
-    if (s.grounded && bases.some((b) => Math.hypot(b.pos.x - s.pos.x, b.pos.z - s.pos.z) <= b.radius)) {
-      stock.fuel = Math.min(1, stock.fuel + DT / SERVICE.refuel);
-      stock.damage = Math.max(0, stock.damage - SERVICE.repair * DT);
-    }
-    stranded = stock.fuel === 0 && contact ? stranded + DT : 0;
+    // At base there is always fuel to be had.
+    stranded = stock.fuel === 0 && contact && !atBase() ? stranded + DT : 0;
     if (stranded >= FUEL.towAfter) {
       events.push({ t: 'tow', at });
-      stock = { ...stock, fuel: 1 };
+      const amount = bill(career, FUEL.towPrice);
+      if (amount > 0) events.push({ t: 'bill', amount, text: 'Out of fuel. Towing, with a full tank.' });
       respawn(events);
     }
   };
@@ -160,7 +170,8 @@ export const createSim: CreateSim = (world, seed) => {
     });
     wreck = clamp(wreck - DT, 0, CRASH.pause);
     if (wreck > 0) return;
-    stock = { fuel: 1, damage: 0, water: 0, passengers: 0 };
+    craft().damage = 0;
+    passengers = 0;
     respawn(events);
   };
 
@@ -168,29 +179,51 @@ export const createSim: CreateSim = (world, seed) => {
     step: (input) => {
       const events: GameEvent[] = [];
       const wind = blow(s.pos, DT);
+      const { x, z } = s.pos;
+      const near = findPrisms(x, z, BODY.radius);
+      const floor = floorUnder(world, near, x, z, { ...s.pos, down: true });
+      const overWater = floor.roof === null && world.surfaceAt(x, z) === Surface.water;
       if (wreck > 0) fall(events);
-      else {
-        const { x, z } = s.pos;
-        const near = findPrisms(x, z, BODY.radius);
-        const floor = floorUnder(world, near, x, z, { ...s.pos, down: true });
-        const canSit = floor.roof !== null || world.surfaceAt(x, z) !== Surface.water;
-        fly(input, { below: floor.y, above: ceilingOver(near, x, z, s.pos).y, canSit, wind, terrainAt: world.heightAt, ...(floor.roof?.deck ? { deckAt } : {}) }, events);
+      else fly(input, { below: floor.y, above: ceilingOver(near, x, z, s.pos).y, canSit: !overWater, wind, terrainAt: world.heightAt, ...(floor.roof?.deck ? { deckAt } : {}), ...(bucketOut && overWater && craft().fuel > 0 ? { dip: BUCKET.dip } : {}) }, events);
+      const jumped = events.some((e) => e.t === 'respawn');
+
+      const offers = () => (atBase() ? offersFor(career, passengers > 0) : null);
+      if (input.order) {
+        const before = career.flying, answer = place(input.order, offers(), career);
+        events.push({ t: 'order', ...answer });
+        if (career.flying !== before) { water = 0; bucket.empty(); }
       }
+      const model = MODELS[career.flying];
+      const hang = bucket.step({
+        pos: s.pos, vel: s.vel, floor: floor.y, overWater, flying: wreck === 0 && !s.grounded && !jumped, open: !!input.tool,
+        needed: director.fires().length > 0, water, size: model.bucket,
+      }, events);
+      water = hang.water;
+      bucketOut = hang.out;
       const heli: Heli = {
         pos: { ...s.pos }, vel: { ...s.vel }, heading: s.heading, pitch: s.pitch, roll: s.roll, rotor: s.rotor,
-        ...stock, grounded: s.grounded, wrecked: wreck > 0, model: model.name,
+        fuel: craft().fuel, damage: craft().damage, water, passengers, bucket: hang.out, pouring: hang.pouring,
+        shouting: !!input.megaphone && wreck === 0, grounded: s.grounded, wrecked: wreck > 0, model: model.name,
       };
-      const { missions, paid } = director.step(heli, events, (people) => { stock.passengers += people; });
-      heli.passengers = stock.passengers;
-      money += paid;
-      const viewer = { pos: heli.pos, vel: heli.vel, jumped: tick === 0 || events.some((e) => e.t === 'respawn') };
+      const { missions, paid, credit } = director.step({
+        heli, events, reputation: career.reputation, seats: model.seats, water: hang.landed,
+        waiting: s.grounded ? traffic.waitingNear(s.pos.x, s.pos.z, TRAFFIC.look) : 0, board: (people) => { passengers += people; },
+      });
+      heli.passengers = passengers;
+      career.money += paid;
+      career.calls = director.offered;
+      career.heard = director.heard;
+      gainReputation(career, credit);
+      const viewer = { pos: heli.pos, vel: heli.vel, jumped: tick === 0 || jumped };
       stepWalkers(viewer);
-      const { x, y, z } = heli.pos;
-      const blocks: Obstacle[] = [{ x, y: y - GROUND.skids, z, r: TRAFFIC.heliRoom, low: TRAFFIC.heliLow }];
+      const blocks: Obstacle[] = [{ ...heli.pos, y: heli.pos.y - GROUND.skids, r: TRAFFIC.heliRoom, low: TRAFFIC.heliLow }];
       for (const p of director.people()) blocks.push({ x: p.x, y: p.y, z: p.z, r: TRAFFIC.personRoom, low: 1 });
-      const cars = stepTraffic(viewer, blocks);
-      return { tick: ++tick, heli, missions, money, reputation: 0, wind, cars, people: crowd.flush(), fires: [], events };
+      const cars = traffic.step(viewer, blocks, director.jams());
+      return {
+        tick: ++tick, heli, missions, money: career.money, reputation: career.reputation, shop: offers(), wind, cars, people: crowd.flush(),
+        fires: director.fires().map(({ building, at, radius, heat }) => ({ building, at: { ...at }, radius, heat: clamp(heat, 0, 1) })), events,
+      };
     },
-    save: () => '{}',
+    save: () => saveCareer(career, wreck > 0),
   };
 };

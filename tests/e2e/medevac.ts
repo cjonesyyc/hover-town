@@ -176,7 +176,9 @@ const CASES: Record<string, { short?: boolean; size?: { width: number; height: n
       await fly(page, { x: pad.x, z: pad.z, y: pad.y + 1.5, land: true, max: 8 }, 45);
       await page.waitForTimeout(1500);
       await k.log('landed there again after the call');
-      say((await quiet()) === 1, `hint after landing there again: ${await quiet()} time(s)`);
+      // Only a medevac has a patient to miss; since M4 the next call may be a fire or a jam.
+      const due = (await snap(page)).missions.some((m) => m.status === 'active' && m.type === 'medevac') ? 1 : 0;
+      say((await quiet()) === due, `hint after landing there again: ${await quiet()} time(s), ${due} due`);
     },
   },
   clock: {
@@ -293,7 +295,7 @@ try {
     try {
       page.on('pageerror', (e) => problems.push(e.message));
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
-      await page.goto(servers[`${short}`].resolvedUrls!.local[0]!);
+      await page.goto(`${servers[`${short}`].resolvedUrls!.local[0]!}?seed=1`);
       await page.waitForSelector('html[data-state="ready"]', { state: 'attached', timeout: 60_000 });
       let told = 0;
       const kit: Kit = {

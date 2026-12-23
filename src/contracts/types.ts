@@ -118,14 +118,32 @@ export interface World {
 
 // ---------- Simulation ----------
 
+export type ModelId = 'magpie' | 'chinook-arch';
+/** What a pilot can ask for while parked at base. `fly` swaps to a helicopter already owned. */
+export type Order = { do: 'refuel' | 'repair' } | { do: 'buy' | 'fly'; model: ModelId };
+/** One line of the shop. The number keys 1, 2, 3… pick from `Snapshot.shop` in order. */
+export interface Offer {
+  order: Order;
+  /** Plain words under 28 characters, without the price. */
+  label: string;
+  /** Dollars for the whole order at this moment; 0 = free. */
+  price: number;
+  /** `short` = not enough money, `done` = nothing to do (tank full, no damage, already flying it). */
+  state: 'open' | 'short' | 'done' | 'busy';
+}
+
 /** Axes −1…1. Positive: pitch = fly forward, turn = clockwise, strafe = right, lift = up. */
 export interface Input {
   pitch: number;
   turn: number;
   strafe: number;
   lift: number;
+  /** Held: opens the water bucket. */
   tool: boolean;
+  /** Held: shouts through the megaphone. */
   megaphone: boolean;
+  /** Set for one step only. Part of the input so that the same inputs replay to the same career. */
+  order?: Order;
 }
 export interface Heli {
   /** Body centre: 1.5 m above the bottom of the skids. */
@@ -146,12 +164,19 @@ export interface Heli {
   damage: number;
   /** Bucket fill, 0…1. */
   water: number;
+  /** The bucket hangs out, BUCKET_BELOW metres under `pos`. The sim puts it away for landing. It is not solid. */
+  bucket: boolean;
+  /** Water is falling from the bucket right now. */
+  pouring: boolean;
+  /** The megaphone is on right now. */
+  shouting: boolean;
   passengers: number;
   grounded: boolean;
   /** True from a crash until the helicopter is back at base. */
   wrecked: boolean;
-  model: string;
+  model: ModelId;
 }
+export const BUCKET_BELOW = 7;
 /**
  * What the pilot must do now. Medevac: `reach` the patient, `board` while they climb in, `deliver` to the
  * hospital, `unload` there. Fire and jam use `reach` and `work`.
@@ -161,13 +186,13 @@ export interface Mission {
   id: number;
   type: 'medevac' | 'fire' | 'jam';
   stage: MissionStage;
-  /** Where to go in this stage: the patient, then the hospital pad. On the ground, or on the deck or roof they stand on. */
+  /** Where to go in this stage: the patient, then the hospital pad; the burning roof; the middle of the jam. On the ground, deck or roof there. */
   target: Vec3;
   /** Metres. Landing (or working) this close to `target` counts. */
   radius: number;
   /** Plain name of where `target` is, for the panel: a community or a hospital. */
   place: string;
-  /** Seconds until the call is lost. For medevac this is the patient's health: rough flying makes it drop faster. */
+  /** Seconds until the call is lost. For medevac this is the patient's health: rough flying makes it drop faster. For a fire it runs slower than real time while the heat is low. */
   timeLeft: number;
   /** Seconds the call started with. */
   timeLimit: number;
@@ -179,10 +204,16 @@ export interface Mission {
   progress: number;
 }
 export type GameEvent =
-  /** Radio lines for the panel, under 60 characters: a new call, news during it (`update`), and how it ended. */
+  /** Radio lines for the panel, under 60 characters: a new call, news during it (`update`), and how it ended. `mission` 0 = about no call in particular. */
   | { t: 'dispatch' | 'update' | 'missionEnd'; mission: number; text: string }
   /** `crash` marks the impact. `respawn` marks the jump back to base after a crash or tow: cut, do not blend. */
-  | { t: 'crash' | 'bump' | 'tow' | 'respawn' | 'hardLanding' | 'splash' | 'scoop' | 'board' | 'unboard'; at: Vec3 };
+  | { t: 'crash' | 'bump' | 'tow' | 'respawn' | 'hardLanding' | 'splash' | 'scoop' | 'board' | 'unboard'; at: Vec3 }
+  /** `ignite`: a building catches fire. `drench`: water hits a fire. `quench`: that fire is out. `burnt`: it was lost. */
+  | { t: 'ignite' | 'drench' | 'quench' | 'burnt'; at: Vec3 }
+  /** The answer to an order. `amount` is what was paid, in dollars. */
+  | { t: 'order'; ok: boolean; amount: number; text: string }
+  /** Money taken without asking: a crash or a tow. */
+  | { t: 'bill'; amount: number; text: string };
 /** What a person is doing, in `Snapshot.people`. They have no heading: draw them facing the way they move, or the helicopter. */
 export const Person = {
   stand: 0,
@@ -203,8 +234,12 @@ export interface Snapshot {
   tick: number;
   heli: Heli;
   missions: readonly Mission[];
+  /** Dollars, never below 0. */
   money: number;
+  /** 0…100. Unlocks harder calls and more of them at once. */
   reputation: number;
+  /** What base offers now; null unless parked there. */
+  shop: readonly Offer[] | null;
   /** m/s */
   wind: Vec3;
   /**
@@ -215,8 +250,18 @@ export interface Snapshot {
   cars: Float32Array;
   /** x,y,z,state per person (PERSON_STRIDE), with y at their feet and state from `Person`. Same slot rules as cars; empty is NaN. */
   people: Float32Array;
-  fires: readonly { building: number; at: Vec3; heat: number }[];
+  /** Burning buildings. `at` is the middle of the flames on the roof, `radius` their reach in metres, `heat` 0…1. */
+  fires: readonly { building: number; at: Vec3; radius: number; heat: number }[];
   events: readonly GameEvent[];
 }
-export interface Sim { step(input: Input): Snapshot; save(): string }
+export interface Sim {
+  step(input: Input): Snapshot;
+  /**
+   * The career as text: money, reputation, helicopters owned and flown, fuel, damage, calls so far and the seed.
+   * Not positions, traffic or running calls: a loaded career starts over base with a new call on its way.
+   * The same save always gives the same future, and saving right after loading gives the same text.
+   */
+  save(): string;
+}
+/** An unreadable or outdated `save` starts a new career instead of failing. */
 export type CreateSim = (world: World, seed: number, save?: string) => Sim;

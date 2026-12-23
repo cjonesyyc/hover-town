@@ -1,10 +1,11 @@
 import type { Input } from '../contracts/index.ts';
 
-export type Action = 'camera' | 'map';
+/** A number is a line of the shop, counted from 0. */
+export type Action = 'camera' | 'map' | 'next' | number;
 type Pad = Pick<Gamepad, 'axes' | 'buttons'>;
 
 const DEAD_ZONE = 0.15;
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyM', 'KeyV', 'KeyC', 'Tab', 'Space', 'ShiftLeft', 'ShiftRight']);
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyM', 'KeyV', 'KeyC', 'KeyN', 'Tab', 'Space', 'ShiftLeft', 'ShiftRight']);
 
 /** Combines held keys and an optional gamepad (left stick: turn/pitch, right stick: strafe/lift). */
 export const toInput = (keys: ReadonlySet<string>, pad?: Pad | null): Input => {
@@ -27,10 +28,14 @@ export const listenForInput = (onAction: (action: Action) => void): { read: () =
   const keys = new Set<string>();
   addEventListener('keydown', (e) => {
     if (e.key === 'Meta') keys.clear();
-    if (e.metaKey || e.ctrlKey || e.altKey || !GAME_KEYS.has(e.code)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if (digit && !e.repeat) return onAction(Number(digit[1]) - 1);
+    if (!GAME_KEYS.has(e.code)) return;
     e.preventDefault();
     if (e.repeat) return;
     if (e.code === 'KeyC') onAction('camera');
+    else if (e.code === 'KeyN') onAction('next');
     else if (e.code === 'Tab') onAction('map');
     else keys.add(e.code);
   });

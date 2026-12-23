@@ -14,7 +14,7 @@ Call comes in → fly there → do a skilled thing (land, scoop, shout) → get 
 A session is 10–20 minutes. Crossing the first map takes about 2.5 minutes at top speed.
 
 ## Flight: arcade with weight
-- Keyboard: `W/S` pitch, `A/D` turn, `Q/E` strafe, `Space/Shift` climb/descend, `F` use tool, `M` megaphone, `C` camera, `V` (hold) look straight down, `Tab` map. Gamepad supported.
+- Keyboard: `W/S` pitch, `A/D` turn, `Q/E` strafe, `Space/Shift` climb/descend, `F` use tool, `M` megaphone, `C` camera, `V` (hold) look straight down, `Tab` map, `N` next call, `1`–`9` pick from the shop at base. Gamepad supported.
 - Releasing the controls levels the helicopter and brakes it to a hover within about 3 s. Height holds automatically.
 - Weight comes from acceleration lag, banking into turns, and passengers or water making it sluggish.
 - Ground effect: a soft cushion below 8 m. No torque, stall or vortex-ring simulation.
@@ -41,9 +41,15 @@ Each one tests a different skill.
 |---|---|---|---|
 | **Medevac** | Precise landing | Land within 25 m of the patient; they board; deliver to a hospital pad | Patient's health timer runs out. Rough flying drains it faster |
 | **Fire** | Hovering, aiming | Dip the bucket in the Bow or Elbow River; drop on the burning building | Building burns down. Fire can spread to a neighbour |
-| **Traffic jam** | Low flying, comedy | Hover under 40 m above the jam and use the megaphone until cars clear | Never fully fails; the reward shrinks |
+| **Traffic jam** | Low flying, comedy | Hover under 40 m above the jam and use the megaphone until cars clear | Never counts against you: the pay shrinks to half, then the jam clears itself after 90 s without pay |
 
 Calls come from a director that picks place, type and time by difficulty. It uses real roads and buildings, limits active calls (1 at first, up to 3), and never places a call somewhere unreachable. Fires and patients create traffic jams nearby.
+
+## Next two missions (M5)
+| Mission | Skill | Flow | Fails if |
+|---|---|---|---|
+| **River rescue** | Steady hover over a moving target | Follow a raft adrift on the Bow; hover low beside it while they climb aboard; set them down on the bank | Time runs out before everyone is aboard |
+| **Getaway car** | Searching, following | Find the described car in traffic; keep it in sight until police catch up | It stays out of sight too long |
 
 ## Money
 - Pay = base × difficulty × time bonus. Base: medevac $800, fire $1,200, jam $400.
@@ -57,4 +63,4 @@ Calls come from a director that picks place, type and time by difficulty. It use
 - Later humour: Stampede week, a runaway parade float, bobcats, geese, one endless construction site.
 
 ## After the first version (do not build yet)
-River and rooftop rescue with a winch · speeder pursuit with spotlight · VIP charter · Stampede crowd control · geese hazards · night and seasons · on-foot mode · whole city · other cities.
+Rooftop rescue with a winch · searchlight · air taxi, the airport and a second hospital (M7) · Stampede crowd control · geese hazards · night and seasons · on-foot mode · whole city · other cities.

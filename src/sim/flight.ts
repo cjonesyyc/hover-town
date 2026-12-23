@@ -1,6 +1,6 @@
 import type { Input, Vec3 } from '../contracts/index.ts';
 import { axis, clamp, follow, mix, wrapAngle } from './math.ts';
-import { FLIGHT, BODY, GROUND, HEIGHT, HOVER, ROTOR, WIND, type HeliModel } from './tuning.ts';
+import { BUCKET, FLIGHT, BODY, GROUND, HEIGHT, HOVER, ROTOR, WIND, type HeliModel } from './tuning.ts';
 
 /** Everything the flight model remembers between steps. Changed in place by `stepFlight`. */
 export interface FlightState {
@@ -35,6 +35,8 @@ export interface Surroundings {
   wind: Vec3;
   /** Natural ground, used to climb over hills ahead. */
   terrainAt(x: number, z: number): number;
+  /** Set over water with the bucket out: skid clearance at which descending stops, so the bucket can fill. */
+  dip?: number;
   /** The bridge surface at a point if it is no higher than `limit`, else −Infinity. Leave out when not above a bridge. */
   deckAt?(x: number, z: number, limit: number): number;
 }
@@ -85,6 +87,10 @@ const climbWanted = (s: FlightState, lift: number, stick: number, around: Surrou
     const rush = clamp((Math.hypot(s.vel.x, s.vel.z) - HEIGHT.cushionSlow) / (HEIGHT.cushionFast - HEIGHT.cushionSlow), 0, 1);
     const cushion = mix(mix(HEIGHT.cushionSink, HEIGHT.cushionSinkFast, rush), 1, clamp(above / HEIGHT.cushion, 0, 1));
     speed = lift * model.descendSpeed * cushion;
+    if (around.dip !== undefined) {
+      const wild = clamp((Math.hypot(s.vel.x, s.vel.z) - BUCKET.dipCalm) / (BUCKET.dipWild - BUCKET.dipCalm), 0, 1);
+      speed = mix(Math.max(speed, Math.min(1, (around.dip - above) * BUCKET.dipEase)), speed, wild);
+    }
     s.clearance = clamp(above + Math.min(0, s.vel.y) * HEIGHT.settleTime, 0, HEIGHT.hillClearance);
     s.holdY = null;
     return { speed, hill: false };

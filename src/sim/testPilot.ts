@@ -5,14 +5,15 @@ import { createSim } from './index.ts';
 const idle: Input = { pitch: 0, turn: 0, strafe: 0, lift: 0, tool: false, megaphone: false };
 
 /** Flies the real sim with scripted input. Test helper only. */
-export const pilot = (world: World = createFakeWorld(), seed = 1) => {
-  const sim = createSim(world, seed);
+export const pilot = (world: World = createFakeWorld(), seed = 1, save?: string) => {
+  const sim = createSim(world, seed, save);
   let last: Snapshot = sim.step(idle);
   const events: GameEvent[] = [];
   const api = {
     /** Every event so far. */
     events,
     world,
+    save: () => sim.save(),
     get heli(): Heli { return last.heli; },
     get last(): Snapshot { return last; },
     /** Height of the skids above the ground. */

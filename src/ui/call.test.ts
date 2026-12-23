@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, Mission } from '../contracts/index.ts';
-import { callInWords, clock, compass, currentCall, orders, showDistance } from './call.ts';
+import { advice, callInWords, clock, compass, createPicker, orders, showDistance, waterFirst, whichCall, type Situation } from './call.ts';
 import { HALF_H, HALF_W, isBehind, placePointer, type Bearing, type Place } from './pointer.ts';
 import { createRadio, wrap } from './radio.ts';
 
@@ -8,12 +8,13 @@ const call: Mission = {
   id: 1, type: 'medevac', stage: 'reach', target: { x: 300, y: 0, z: -400 }, radius: 25, place: 'Beltline', timeLeft: 61.2, timeLimit: 180, reward: 1120, status: 'active', progress: 0,
 };
 const here = { x: 0, y: 50, z: 0 };
+const now: Situation = { pos: here, water: 0, pouring: false, shouting: false, filling: false, overWater: false, blind: false, river: { x: -400, z: 0 } };
 
 describe('call in words', () => {
   it('says what to do, where, how far and how long', () => {
-    expect(callInWords(call, here)).toBe('LAND NEAR THE PATIENT. BELTLINE, 500 M. 1:02 LEFT');
-    expect(callInWords({ ...call, status: 'won' }, here)).toMatch(/\+\$1,120/);
-    expect(callInWords({ ...call, status: 'lost' }, here)).toMatch(/LOST.*NO PAY/);
+    expect(callInWords(call, now)).toBe('LAND NEAR THE PATIENT. BELTLINE, 500 M. 1:02 LEFT');
+    expect(callInWords({ ...call, status: 'won' }, now)).toMatch(/\+\$1,120/);
+    expect(callInWords({ ...call, status: 'lost' }, now)).toMatch(/LOST.*NO PAY/);
     for (const type of ['medevac', 'fire', 'jam'] as const) for (const stage of ['reach', 'board', 'deliver', 'unload', 'work'] as const) expect(orders({ type, stage }).length).toBeLessThan(33);
   });
   it('shows clocks, distances and directions', () => {
@@ -21,9 +22,53 @@ describe('call in words', () => {
     expect([3, 42, 123, 994, 996, 6120].map(showDistance)).toEqual(['HERE', '40 M', '120 M', '990 M', '1.0 KM', '6.1 KM']);
     expect([0, Math.PI / 2, -Math.PI / 2, 6.2].map(compass)).toEqual(['N', 'E', 'W', 'N']);
   });
-  it('prefers an active call to one that has ended', () => {
-    const won = { ...call, id: 2, status: 'won' as const };
-    expect([currentCall([]), currentCall([won]), currentCall([won, call])]).toEqual([null, won, call]);
+  it('names the key and the river for fires and jams', () => {
+    const fire = { ...call, type: 'fire' as const }, jam = { ...call, type: 'jam' as const };
+    expect(advice(fire, now)).toEqual(['FILL THE BUCKET WITH WATER', 'FLY TO THE RIVER, THEN LOWER THE BUCKET']);
+    // Over the bank it must not say to go down yet, however near the river is.
+    expect(advice(fire, { ...now, river: { x: 5, z: 5 } })[1]).toMatch(/^MOVE OVER THE RIVER/);
+    expect(advice(fire, { ...now, overWater: true, river: { x: 5, z: 5 } })).toEqual([expect.stringMatching(/^LOWER THE BUCKET/), expect.stringMatching(/HOLD SHIFT/)]);
+    expect(advice(fire, { ...now, overWater: true, water: 0.4, filling: true })[0]).toMatch(/^HOLD STILL/);
+    expect(advice({ ...fire, progress: 0.2 }, now)[0]).toBe('GET MORE WATER. FIRE 20% OUT');
+    // From the cockpit, what is below can only be seen by looking down.
+    for (const s of [{ ...now, overWater: true }, { ...now, filling: true }, { ...now, river: { x: 5, z: 5 } }]) expect(advice(fire, { ...s, blind: true })[1]).toMatch(/HOLD V TO LOOK DOWN/);
+    expect(advice({ ...fire, stage: 'work', target: here }, { ...now, water: 1, blind: true })[1]).toMatch(/HOLD V TO LOOK DOWN/);
+    expect(advice(fire, { ...now, water: 0.4, filling: true })[1]).toMatch(/^40% FULL/);
+    expect(advice(fire, { ...now, water: 1 })).toEqual([expect.stringMatching(/TO THE FIRE/), expect.stringMatching(/HOLD F/)]);
+    expect(advice({ ...fire, stage: 'work', target: here }, { ...now, water: 1 })[0]).toMatch(/HOLD F/);
+    expect(advice(jam, now)[1]).toMatch(/HOLD M/);
+    expect(advice({ ...jam, stage: 'work', target: here }, now)[0]).toMatch(/HOLD M/);
+    // Both lines must fit the card.
+    for (const m of [fire, jam]) for (const stage of ['reach', 'work'] as const) for (const water of [0, 0.5]) for (const filling of [true, false]) for (const x of [-400, 5, -4000]) for (const target of [here, call.target]) for (const overWater of [true, false]) for (const blind of [true, false]) {
+      const [todo, how] = advice({ ...m, stage, target, progress: 1 }, { ...now, water, filling, overWater, blind, river: { x, z: 0 } });
+      expect(todo.length).toBeLessThan(32);
+      expect(how.length).toBeLessThan(42);
+    }
+  });
+  it('leads to the water first while the bucket is empty, then to the fire', () => {
+    const fire = { ...call, type: 'fire' as const };
+    expect(waterFirst(now)).toBe(now.river);
+    expect(waterFirst({ ...now, water: 0.3, filling: true })).toBe(now.river);
+    expect(waterFirst({ ...now, water: 0.3 })).toBeNull();
+    expect(callInWords(fire, now)).toMatch(/BELTLINE, WATER 400 M\./);
+    expect(callInWords(fire, { ...now, water: 1 })).toMatch(/BELTLINE, 500 M\./);
+  });
+  it('stays with one call until N is pressed or it is gone, and shows how it ended', () => {
+    const picker = createPicker();
+    const list = [1, 2, 3].map((id) => ({ ...call, id }));
+    expect(picker.current([])).toBeNull();
+    expect(picker.current(list)!.id).toBe(1);
+    const seen = [0, 0, 0].map(() => { picker.next(list); return picker.current(list)!.id; });
+    expect(seen).toEqual([2, 3, 1]);
+    picker.next(list);
+    const won = list.map((m) => (m.id === 2 ? { ...m, status: 'won' as const } : m));
+    expect(picker.current(won)).toMatchObject({ id: 2, status: 'won' });
+    expect(whichCall(won, won[1]!)).toMatch(/N FOR YOUR OTHER CALLS/);
+    expect(picker.current(won.filter((m) => m.id !== 2))!.id).toBe(1);
+    expect(whichCall(list, list[1]!)).toMatch(/CALL 2 OF 3/);
+    expect(whichCall([call], call)).toBe('');
+    // A finished call never hides a running one from a pilot who has not chosen.
+    expect(createPicker().current([{ ...call, id: 9, status: 'lost' }, call])!.id).toBe(1);
   });
 });
 
@@ -42,6 +87,12 @@ describe('radio', () => {
     }
     expect([...seen.keys()].filter((s) => !s.startsWith('BUMP')).join(' ')).toBe(said.join(' ').toUpperCase());
     for (const [words, ticks] of seen) if (!words.startsWith('BUMP')) expect(ticks).toBeGreaterThanOrEqual(90 + (words.length - 1) * 3);
+  });
+  it('names the place when several calls run, but never twice', () => {
+    const radio = createRadio(), heard: string[] = [];
+    radio.hear([say('Road is clear!'), say('Beltline: hurt knee.'), { t: 'order', ok: true, amount: 0, text: 'Tank is full.' }], 0, 60, 1, () => 'Beltline');
+    for (let tick = 0; tick < 2000; tick++) { const line = radio.at(tick)?.lines[0]; if (line && line !== heard.at(-1)) heard.push(line); }
+    expect(heard).toEqual(['BELTLINE: ROAD IS CLEAR!', 'BELTLINE: HURT KNEE.', 'TANK IS FULL.']);
   });
   it('wraps at words and cuts only what cannot fit', () => {
     expect(wrap('LAND CLOSE BY AND WAIT', 10)).toEqual(['LAND CLOSE', 'BY AND', 'WAIT']);

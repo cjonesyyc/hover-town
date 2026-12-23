@@ -21,6 +21,8 @@ export interface View {
   /** True while the look-down key is held: show what is straight below, in either camera. Called every frame. */
   setLookDown(on: boolean): void;
   toggleMap(): void;
+  /** With several calls running, show the next one on the card, marker and radar. */
+  nextCall(): void;
   stats(): { drawCalls: number; triangles: number };
   dispose(): void;
 }

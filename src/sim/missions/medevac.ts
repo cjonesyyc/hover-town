@@ -1,30 +1,15 @@
 import { Person, type Mission, type Place, type Vec3 } from '../../contracts/index.ts';
 import { clamp } from '../math.ts';
-import { DT, FUEL, GROUND, MEDEVAC } from '../tuning.ts';
-import type { Actor, Call, CallKind, Setting, Turn } from './call.ts';
+import { DT, GROUND, MEDEVAC } from '../tuning.ts';
+import { allow, calming, flat, harder, picker, type Actor, type Call, type CallKind, type Setting, type Turn } from './call.ts';
 import { MEDEVAC_LINES as LINES } from './radio.ts';
 import { canStand, canWalk, placeName, roadside } from './site.ts';
 
-const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
-
-/** Seconds and difficulty for a flight from the helicopter to the patient to the hospital, with a stop at base if the fuel needs it. */
-export const allowance = (heli: { pos: Vec3; fuel: number }, base: Vec3, patient: Vec3, hospital: Vec3) => {
-  const last = flat(patient, hospital), route = flat(heli.pos, patient) + last;
-  const needed = (MEDEVAC.overhead + route / MEDEVAC.pace) / FUEL.lasts;
-  const lowFuel = heli.fuel < needed + MEDEVAC.reserve;
-  const way = lowFuel ? flat(heli.pos, base) + flat(base, patient) + last : route;
-  return {
-    seconds: Math.round(MEDEVAC.overhead + way / MEDEVAC.pace + (lowFuel ? MEDEVAC.refuel : 0)),
-    difficulty: clamp(route / MEDEVAC.usual, MEDEVAC.easiest, MEDEVAC.hardest),
-    lowFuel,
-  };
-};
-
 const offer = (setting: Setting, id: number): Call | null => {
-  const { world, heli, earlier } = setting;
+  const { world, heli, earlier, reputation } = setting;
   const hospitals = world.places.filter((p) => p.kind === 'hospital');
   if (!hospitals.length) return null;
-  const site = roadside(setting, heli.pos, earlier ? MEDEVAC.near : MEDEVAC.firstNear, earlier ? MEDEVAC.far : MEDEVAC.firstFar);
+  const site = roadside(setting, heli.pos, earlier ? MEDEVAC.near : MEDEVAC.firstNear, earlier ? harder(MEDEVAC.far, MEDEVAC.farHard, reputation) : MEDEVAC.firstFar);
   if (!site) return null;
   const hospital = hospitals.reduce((a, b) => (flat(a.pos, site) <= flat(b.pos, site) ? a : b));
   // Small worlds have less room, so the distance kept there shrinks with them.
@@ -34,20 +19,22 @@ const offer = (setting: Setting, id: number): Call | null => {
 };
 export const medevac: CallKind = { offer };
 
-const start = ({ world, heli, base, rng, findPrisms }: Setting, id: number, hospital: Place, site: { x: number; z: number; ux: number; uz: number }): Call => {
-  const pick = <T>(lines: readonly T[]): T => lines[Math.floor(rng() * lines.length)]!;
+const start = (setting: Setting, id: number, hospital: Place, site: { x: number; z: number; ux: number; uz: number }): Call => {
+  const { world, heli, rng, findPrisms } = setting;
+  const pick = picker(rng);
   const on = (x: number, z: number): Vec3 => ({ x, y: world.heightAt(x, z), z });
   const home = { patient: on(site.x, site.z), friend: on(site.x + site.ux * 2, site.z + site.uz * 2) };
   const patient: Actor = { ...home.patient, state: Person.hurt }, friend: Actor = { ...home.friend, state: Person.wave };
   const town = placeName(world, site.x, site.z);
-  const { seconds, difficulty, lowFuel } = allowance(heli, base.pos, home.patient, hospital.pos);
+  const { seconds, lowFuel, route } = allow(setting, home.patient, flat(home.patient, hospital.pos), MEDEVAC.overhead);
+  const difficulty = clamp(route / MEDEVAC.usual, MEDEVAC.easiest, MEDEVAC.hardest);
 
   const mission: Mission = {
     id, type: 'medevac', stage: 'reach', target: { ...home.patient }, radius: MEDEVAC.radius, place: town,
     timeLeft: seconds, timeLimit: seconds, reward: Math.round(MEDEVAC.pay * difficulty), status: 'active', progress: 0,
   };
   const people: Actor[] = [patient, friend];
-  let untilFuelHint = lowFuel ? 5 : Infinity;
+  const calm = calming();
   /** Seconds off the ground, spent climbing in or out, and since the last complaint. */
   let aloft = 0, busy = 0, sinceOuch = Infinity;
   /** Metres the patient had to walk when boarding began. */
@@ -93,7 +80,7 @@ const start = ({ world, heli, base, rng, findPrisms }: Setting, id: number, hosp
       distance = Math.max(1, flat(pos, patient) - MEDEVAC.door);
       turn.say(pick(LINES.boarding));
     } else if (away < MEDEVAC.almost) hint(LINES.tooFar);
-    else if (!wrongPad && flat(pos, hospital.pos) <= hospital.radius) { wrongPad = true; hint(LINES.empty(town)); }
+    else if (!wrongPad && flat(pos, hospital.pos) <= hospital.radius) { wrongPad = true; hint(LINES.empty); }
   };
 
   const board = (turn: Turn, leaving: boolean) => {
@@ -158,8 +145,12 @@ const start = ({ world, heli, base, rng, findPrisms }: Setting, id: number, hosp
   return {
     mission, people,
     opening: pick(LINES.call)(town),
+    lowFuel,
     // A few proud steps, then a cheer for the pilot.
-    after: () => { if (wayOff && walk(patient, wayOff.x, wayOff.z, MEDEVAC.stroll, Person.walk)) patient.state = Person.cheer; },
+    after: () => {
+      if (wayOff && walk(patient, wayOff.x, wayOff.z, MEDEVAC.stroll, Person.walk)) { patient.state = Person.cheer; wayOff = null; }
+      calm(people);
+    },
     step: (turn) => {
       const { heli: h, events } = turn;
       const carrying = mission.stage === 'deliver' || mission.stage === 'unload';
@@ -170,7 +161,7 @@ const start = ({ world, heli, base, rng, findPrisms }: Setting, id: number, hosp
       };
       if (carrying && events.some((e) => e.t === 'crash')) return lose(pick(LINES.crashed));
       if (carrying && events.some((e) => e.t === 'tow')) return lose(pick(LINES.towed));
-      if ((untilFuelHint -= DT) <= 0) { untilFuelHint = Infinity; turn.say(LINES.lowFuel); }
+      calm(people);
 
       // The patient is in good hands on the pad, so the clock stops there.
       if (mission.stage !== 'unload') mission.timeLeft -= DT;

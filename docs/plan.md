@@ -61,32 +61,51 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 - Later (gameplay): about 7 km of highway lanes that run off the map get no cars; the delivered patient cheers until out of range; `World.treesNear` so patients never lie under a tree
 
 ## M4 – Full loop
-- [ ] **F5** (main) Contract: shop commands (buy, repair, refuel) on `Sim`, and saveable random state
-- [ ] **G5** Fire: bucket, water, spread
-- [ ] **G6** Traffic jam and megaphone, including jams caused by other calls
-- [ ] **G7** Money, fuel, repair, reputation, second helicopter, saving
-- [ ] **R7** Fire, smoke and water effects; base and shop screens
-- [ ] **V3** Scripted 15-minute career; save and reload gives the same state
+- [x] **F5** (main) Contract: shop commands (buy, repair, refuel) on `Sim`, and saveable random state
+- [x] **G5** Fire: bucket, water, spread
+- [x] **G6** Traffic jam and megaphone, including jams caused by other calls
+- [x] **G7** Money, fuel, repair, reputation, second helicopter, saving
+- [x] **R7** Fire, smoke and water effects; base and shop screens
+- [x] **V3** Scripted 15-minute career; save and reload gives the same state
 
-**Gate – you play it.** Do you want "one more call"?
+**Gate – you play it.** Do you want "one more call"? Passed 2026-12-22: "It felt good. Maybe a little repetitive."
 
-## M5 – Release
-- [ ] **R8** Synthesized sound
+- Later (gameplay): holding Shift while drifting into a sloping river bank can still crash (part of the slope counts as water)
+- Later (balance, G8): fires pay 2 to 3.5 times as much per minute as the other calls; above about 50 damage a crash is cheaper than repairs
+
+## M5 – Two new missions (user request after M4: calls get a little repetitive)
+- [ ] **F7** (main) Contracts for `rescue` and `pursuit`: people on a drifting raft, boarding in a hover, a moving target, the marked car and the police cars
+- [ ] **G10** River rescue: rafts drift along the Bow; hover low while people climb aboard. *Check:* scripted pilots win and lose one on the real river
+- [ ] **G11** Getaway car: find it in traffic and keep it in sight until police catch up. *Check:* scripted pilots win and lose one; no gridlock and no cars through buildings
+- [ ] **R12** Rafts, the climb aboard, getaway and police cars (no real police brand), cards and markers for both; a message saying what new reputation stars unlock
+- [ ] **V5** Win and lose both with real keys; the other three missions still work
+
+**Gate – you play it.** Do the calls still feel repetitive?
+
+## M6 – Release
+- [ ] **R8** Synthesized sound. Build right after M5 is committed, ahead of the rest of M6 (user request, 2026-12-22); include the two new missions
 - [ ] **R9** Title, controls, settings and credits with attribution
 - [ ] **G8** Chinook weather event; balance pass
 - [ ] **V4** Performance, load size, Safari and Firefox
 - [ ] **I2** (main) Static build, hosted where you choose
 
+## M7 – Bigger map (first big update, after release)
+Not broken into tasks yet. Adds the airport, Peter Lougheed hospital and an air taxi mission.
+- One rectangle holding both is roughly three times today's area: recheck download size, streaming and frame rate first
+- The airport is about 9 km north of downtown, over 2 minutes in the Magpie: it needs calls of its own
+- Several hospitals: a medevac must choose or offer the nearest
+
 ## Decided
+Order after M4: new missions, then release, then the bigger map (your choice, 2026-12-22).
 Browser and Three.js · retro 1996 look · arcade flight with weight · downtown first with three missions · present-day summer (your choices, 2026-12-22).
 Custom flight code instead of a physics engine · City data only · world built offline into static files (recommended here; easy to challenge before M1).
 
 ## Still open
 | Question | Assumed until you say otherwise | Needed by |
 |---|---|---|
-| Name | "Chinook", working title. Not checked for conflicts | M5 |
-| Phones | Not supported at first | M5 |
-| Hosting, public or private | Local only | M5 |
+| Name | "Chinook", working title. Not checked for conflicts | M6 |
+| Phones | Not supported at first | M6 |
+| Hosting, public or private | Local only | M6 |
 
 ## Main risks
 | Risk | Response |

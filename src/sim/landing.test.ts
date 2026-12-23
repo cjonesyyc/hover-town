@@ -95,27 +95,18 @@ describe('fuel and service', () => {
     expect(p.heli.fuel).toBeGreaterThan(0.99);
     expect(Math.hypot(p.heli.pos.x, p.heli.pos.z)).toBeLessThan(2);
   });
-  it('base refuels and repairs; elsewhere does neither', () => {
-    const p = pilot(town([[{ ring: rect(-50, -40, 50, -20), top: 100 }]]));
-    p.fly(3, { pitch: 0.2 });
-    const hurt = p.heli.damage;
-    expect(hurt).toBeGreaterThan(0);
-    // Down beyond the 15 m pad, to the east.
-    p.fly(3, { strafe: 1 });
-    p.fly(12, { lift: -1 });
-    const away = p.heli;
-    expect(away.grounded).toBe(true);
-    expect(p.fly(10)).toMatchObject({ damage: away.damage });
-    expect(p.heli.fuel).toBeLessThan(away.fuel);
-
+  it('nothing is refuelled or repaired without asking, not even at base', () => {
     const home = pilot(town([[{ ring: rect(-50, -40, 50, -20), top: 100 }]]));
     home.fly(1.6, { pitch: 0.4 });
     home.fly(4);
     while (home.heli.pos.z < -6) home.fly(1 / 60, { pitch: -0.3 });
     home.fly(3);
-    expect(home.heli.damage).toBeGreaterThan(0);
+    const hurt = home.heli.damage;
+    expect(hurt).toBeGreaterThan(0);
     home.fly(30, { lift: -1 });
-    expect(home.heli).toMatchObject({ grounded: true, damage: 0, fuel: 1 });
+    expect(home.heli).toMatchObject({ grounded: true, damage: hurt });
+    expect(home.heli.fuel).toBeLessThan(0.99);
+    expect(home.last.shop).not.toBe(null);
   });
 });
 

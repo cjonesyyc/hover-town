@@ -47,6 +47,8 @@ const steepness = (above: number): number => {
 export interface ChaseTarget { x: number; y: number; z: number; heading: number; speed: number; climb: number; above: number;
   /** Metres to where the current call wants the helicopter, seen from above. */
   goal?: number;
+  /** 0…1: how far the bucket hangs out. The camera then backs off and looks lower, to keep it in the picture. */
+  hang?: number;
 }
 
 /** Camera behind the helicopter. Plain numbers, so it can be tested without a browser. */
@@ -55,7 +57,7 @@ export const createChase = (world: World, obstacles: Obstacles) => {
   let started = false;
   let heading = 0, pace = 0, landing = 0, sink = 0, raise = 0, swing = 0, reach = 0, opening = 0;
   /** Sureness of a descent, share of looking down, and the smoothed height it aims for. */
-  let falling = 0, down = 0, height = 0;
+  let falling = 0, down = 0, height = 0, hang = 0;
   let moved = false;
   let wasX = 0, wasZ = 0, vx = 0, vz = 0, spin = 0, want = DETOURS[0]!;
 
@@ -97,14 +99,17 @@ export const createChase = (world: World, obstacles: Obstacles) => {
       const wantDown = Math.max(sinking * up, low, nearby) * (1 - opening);
       down = started ? follow(down, wantDown, wantDown > down ? 0.35 : 1, dt) : wantDown;
       height = follow(height, t.above, 0.5, dt);
+      hang = started ? follow(hang, t.hang ?? 0, 0.5, dt) : t.hang ?? 0;
 
       // The opening shot ends for good with the first real movement.
       if (t.speed > 3 || Math.abs(t.climb) > 1.5 || Math.abs(t.heading - heading) > 0.05) moved = true;
       if (moved) opening = follow(opening, 0, 1.2, dt);
 
+      // At speed the way ahead matters more than the bucket.
+      const pail = hang * (1 - 0.5 * pace);
       const steep = steepness(height);
-      const back = mix(mix(15.5, 17.5, pace), REACH * Math.cos(steep), down);
-      const plain = mix(mix(mix(5.2, 3.6, pace) + landing * 4.5, 2.6, opening), REACH * Math.sin(steep), down);
+      const back = mix(mix(15.5, 17.5, pace) + pail * 7, REACH * Math.cos(steep), down);
+      const plain = mix(mix(mix(5.2, 3.6, pace) + landing * 4.5 + pail, 2.6, opening), REACH * Math.sin(steep), down);
       const aim = (out: Aim, side: number, up: number): Aim => {
         const flat = up > 0 ? mix(back, Math.min(back, 5), up) : mix(back, 14, -up), high = up > 0 ? mix(plain, Math.max(plain, 15), up) : mix(plain, 1.4, -up);
         out.l = Math.hypot(flat, high);
@@ -177,10 +182,10 @@ export const createChase = (world: World, obstacles: Obstacles) => {
       out.lookX = t.x + Math.sin(heading) * ahead;
       out.lookZ = t.z - Math.cos(heading) * ahead;
       // Near the ground look lower, so the shadow and the landing spot stay in the picture.
-      out.lookY = t.y + mix(mix(2.6, 1.6, pace) - landing * Math.min(6, 1 + t.above * 0.5), 3.2, opening) - sink * (1 - down);
+      out.lookY = t.y + mix(mix(2.6, 1.6, pace) - landing * Math.min(6, 1 + t.above * 0.5), 3.2, opening) - sink * (1 - down) - pail * 1.4;
       // Aim so that the ground below sits just above the panel, unless that would push the helicopter out at the top.
       const flat = Math.max(1, Math.hypot(out.x - t.x, out.z - t.z)), over = out.y - t.y;
-      const tilt = Math.min(Math.atan2(over + 1.5 + height, flat) - LOW, Math.atan2(over, flat) + HIGH);
+      const tilt = Math.min(Math.atan2(over + 1.5 + height, flat) - LOW, Math.atan2(over, flat) + HIGH - hang * 0.06);
       out.lookY = mix(out.lookY, out.y - Math.tan(tilt) * flat, down);
       out.fov = 58 + 17 * pace * pace;
       return out;

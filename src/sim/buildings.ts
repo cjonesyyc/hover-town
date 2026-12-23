@@ -13,7 +13,7 @@ export interface Prism {
 /** How a circle meets a prism. `x,z` is the unit direction that leads out of it, `depth` how far. */
 export interface Overlap { x: number; z: number; depth: number }
 
-const toPrisms = ({ b, ox, oz }: PlacedBuilding): Prism[] => b.parts.map(({ ring, holes = [], top, bottom }) => {
+export const prismsOf = ({ b, ox, oz }: PlacedBuilding): Prism[] => b.parts.map(({ ring, holes = [], top, bottom }) => {
   const place = (r: Ring) => Float64Array.from(r, (v, i) => (i % 2 ? oz : ox) + v / 10);
   const rings = [place(ring), ...holes.map(place)];
   const p: Prism = { rings, top: top / 10, bottom: bottom === undefined ? -Infinity : bottom / 10, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
@@ -93,7 +93,7 @@ export const createPrismFinder = (world: World, wanted: (b: PlacedBuilding) => b
       if (!wanted(placed)) continue;
       let prisms = known.get(placed.b);
       if (!prisms) {
-        prisms = toPrisms(placed);
+        prisms = prismsOf(placed);
         if (isPier(placed)) prisms = prisms.map((p) => tuckUnder(p, findDecks((p.minX + p.maxX) / 2, (p.minZ + p.maxZ) / 2, p.maxX - p.minX + p.maxZ - p.minZ)));
         known.set(placed.b, prisms);
       }

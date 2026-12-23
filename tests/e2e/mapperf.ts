@@ -19,7 +19,7 @@ for (const [width, height] of [[1920, 1080], [2560, 1300]] as const) {
       const t = performance.now(); cb(now); times.push(performance.now() - t);
     });
   });
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(`${server.resolvedUrls!.local[0]!}?seed=1`);
   await page.waitForSelector('html[data-state="ready"]', { state: 'attached', timeout: 60_000 });
   await page.keyboard.down('Space'); await page.waitForTimeout(5000); await page.keyboard.up('Space');
   await page.keyboard.down('KeyW'); await page.waitForTimeout(1000);

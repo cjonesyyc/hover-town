@@ -30,15 +30,21 @@ export const SCENES: Record<string, Scene> = {
   'fake-cockpit': { world: 'fake', follow: 'cockpit' },
 };
 
-/** `?scene=`, `?seed=`, `?freeze=1`, and `?world=fake` to fly the small test city. */
+/**
+ * `?scene=`, `?seed=`, `?freeze=1`, and `?world=fake` to fly the small test city; none of these load or save a career.
+ * `?new=1` throws the saved career away and starts over.
+ */
 export const readOptions = (search: string) => {
   const params = new URLSearchParams(search);
   const name = params.get('scene');
   const scene = name !== null && Object.hasOwn(SCENES, name) ? SCENES[name] : undefined;
   if (name !== null && !scene) throw new Error(`Unknown scene "${name}". Available: ${Object.keys(SCENES).join(', ')}`);
-  const seed = Number(params.get('seed') ?? 1);
-  if (!Number.isInteger(seed)) throw new Error('The seed must be a whole number.');
+  const freeze = params.get('freeze') === '1';
+  const chosen = params.get('seed');
+  const career = !scene && !freeze && chosen === null && (params.get('world') ?? 'calgary') === 'calgary';
+  const seed = chosen !== null ? Number(chosen) : career ? undefined : 1;
+  if (seed !== undefined && !Number.isInteger(seed)) throw new Error('The seed must be a whole number.');
   const world = scene?.world ?? params.get('world') ?? 'calgary';
   if (world !== 'calgary' && world !== 'fake') throw new Error(`Unknown world "${world}". Available: calgary, fake`);
-  return { scene, seed, world: world as WorldName, freeze: params.get('freeze') === '1' };
+  return { scene, seed, world: world as WorldName, freeze, career, fresh: params.get('new') === '1' };
 };

@@ -27,8 +27,9 @@ export interface Place { x: number; y: number; /** 0…15 sixteenths of a turn, 
 /** Behind the camera rather than beside, above or below it. Looking straight down, what lies ahead is up in the picture, not behind. */
 export const isBehind = (b: Bearing): boolean => b.back > Math.hypot(b.right, b.up);
 
-/** Half the size of the pointer's own picture, interface pixels. */
+/** Half the size of the pointer with a short label, and of its picture, which has room for the longest. Interface pixels. */
 export const HALF_W = 42, HALF_H = 17;
+const PICTURE = 60;
 const TURNS = 16;
 /** Nearer than this a marker in the picture says enough, and nearer than the second one the radar shows the way. */
 const CLOSE = 90, HERE = 25;
@@ -37,10 +38,10 @@ const CLOSE = 90, HERE = 25;
  * Pointer position in an area of a W × H screen whose view centre is `cx`, `cy`. On screen it sits above the target;
  * off screen it slides along the edge towards the target, and along the bottom for one behind.
  */
-export const placePointer = (b: Bearing, W: number, H: number, cx: number, cy: number, area: Area, out: Place): Place => {
+export const placePointer = (b: Bearing, W: number, H: number, cx: number, cy: number, area: Area, out: Place, half = HALF_W): Place => {
   const x = (b.x + 1) * 0.5 * W, y = (1 - b.y) * 0.5 * H;
   out.seen = b.ahead && x > area.left && x < area.right && y > area.top && y < area.bottom;
-  const l = area.left + HALF_W, r = area.right - HALF_W, t = area.top + HALF_H, d = (b.dash > 0 ? Math.min(area.bottom, cy + (b.dash * H) / 2 - 2) : area.bottom) - HALF_H;
+  const l = area.left + half, r = area.right - half, t = area.top + HALF_H, d = (b.dash > 0 ? Math.min(area.bottom, cy + (b.dash * H) / 2 - 2) : area.bottom) - HALF_H;
   if (out.seen) {
     out.x = Math.min(r, Math.max(l, x));
     out.y = Math.max(t, y - 34);
@@ -61,7 +62,7 @@ export const placePointer = (b: Bearing, W: number, H: number, cx: number, cy: n
 /** The arrow and distance over the picture. A small canvas of its own, moved every frame, so the panel need not be redrawn. */
 export const createPointer = (root: HTMLElement) => {
   const canvas = document.createElement('canvas');
-  canvas.width = HALF_W * 2;
+  canvas.width = PICTURE * 2;
   canvas.height = HALF_H * 2;
   Object.assign(canvas.style, { position: 'absolute', left: '0', top: '0', width: 'auto', imageRendering: 'pixelated', transformOrigin: '0 0', visibility: 'hidden' });
   canvas.setAttribute('aria-hidden', 'true');
@@ -71,19 +72,19 @@ export const createPointer = (root: HTMLElement) => {
   const place: Place = { x: 0, y: 0, turn: 0, seen: false };
   let drawnTurn = -1, drawnText = '', drawnSeen = false, atX = NaN, atY = NaN, shown = false, scale = 1;
 
-  const draw = (label: string) => {
+  const draw = (label: string, color: string) => {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const w = textWidth(label) + 6, x = Math.floor(HALF_W - w / 2);
+    const w = textWidth(label) + 6, x = Math.floor(PICTURE - w / 2);
     // On screen the arrow hangs below the label, towards the target; at the edge it stands above it.
     const labelY = place.seen ? 0 : HALF_H * 2 - 11, cy = place.seen ? 21 : 11;
     rect(x, labelY, w, 11, EDGE);
-    centred(label, HALF_W, labelY + 2, AMBER);
+    centred(label, PICTURE, labelY + 2, color);
     ctx.save();
-    ctx.translate(HALF_W, cy);
+    ctx.translate(PICTURE, cy);
     ctx.rotate((place.turn / TURNS) * 2 * Math.PI);
     const s = place.seen ? 0.75 : 1;
-    for (const [grow, color] of [[2.4, EDGE], [0, '#ff9a3c']] as const) {
-      ctx.fillStyle = color;
+    for (const [grow, fill] of [[2.4, EDGE], [0, color === AMBER ? '#ff9a3c' : color]] as const) {
+      ctx.fillStyle = fill;
       ctx.beginPath();
       ctx.moveTo(0, -9 * s - grow);
       ctx.lineTo(8 * s + grow, 2 * s + grow * 0.6);
@@ -105,8 +106,8 @@ export const createPointer = (root: HTMLElement) => {
       atX = NaN;
     },
     /** `label` is the distance in words; it should change rarely. `covered`: something lies over the picture. */
-    update(b: Bearing, label: string, W: number, H: number, cx: number, cy: number, area: Area, covered: boolean): void {
-      if (b.on) placePointer(b, W, H, cx, cy, area, place);
+    update(b: Bearing, label: string, W: number, H: number, cx: number, cy: number, area: Area, covered: boolean, color = AMBER): void {
+      if (b.on) placePointer(b, W, H, cx, cy, area, place, Math.max(HALF_W, textWidth(label) / 2 + 4));
       // Close by and just under the picture, an arrow would only cover the landing circle coming into view.
       const under = b.ahead && Math.abs(b.x) < 1 && b.y < 0 && b.y > -1.5;
       const show = b.on && !covered && b.distance > (place.seen || under ? CLOSE : HERE);
@@ -114,9 +115,9 @@ export const createPointer = (root: HTMLElement) => {
       if (!show) return;
       if (place.turn !== drawnTurn || label !== drawnText || place.seen !== drawnSeen) {
         drawnTurn = place.turn; drawnText = label; drawnSeen = place.seen;
-        draw(label);
+        draw(label, color);
       }
-      const x = Math.round(place.x) - HALF_W, y = Math.round(place.y) - HALF_H;
+      const x = Math.round(place.x) - PICTURE, y = Math.round(place.y) - HALF_H;
       if (x === atX && y === atY) return;
       atX = x; atY = y;
       canvas.style.transform = `translate(${x * scale}px, ${y * scale}px)`;

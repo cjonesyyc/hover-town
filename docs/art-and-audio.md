@@ -18,7 +18,7 @@
 - Landmarks are small hand-written geometry modules, under 1,500 triangles each.
 
 ## Interface
-Chunky bevelled 90s panel along the bottom: radar, speed, height, fuel, damage, money and the current call. An arrow points to the objective. The dispatcher speaks in short text lines. Colour is never the only signal.
+Small see-through displays in the corners, so the city fills the window (user request, 2026-12-22): radar, speed, height and fuel bottom left; money and reputation bottom right; the current call in a small card at the top. Damage, bucket, landing gauge and messages show only when they matter. The shop and the big map keep the bevelled 90s look. Letters are drawn at double size on ordinary screens. An arrow points to the objective. The dispatcher speaks in short text lines. Colour is never the only signal.
 
 ## Sound
 Made with WebAudio synthesis first: rotor (pitch follows effort), wind, water, fire, sirens, and a garbled megaphone voice. Radio stations with silly adverts come later, using original or properly licensed audio.

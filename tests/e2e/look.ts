@@ -241,7 +241,7 @@ try {
       page.on('pageerror', (e) => problems.push(e.message));
       page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('willReadFrequently')) problems.push(m.text()); });
       if (base) await page.route('**/world/places.json*', (route) => route.fulfill({ json: world.places.map((q) => (q.kind === 'base' ? { ...q, pos: { x: base.x, y: world.heightAt(base.x, base.z), z: base.z }, heading: base.heading ?? 0 } : q)) }));
-      await page.goto(servers[`${fuel}`].resolvedUrls!.local[0]!);
+      await page.goto(`${servers[`${fuel}`].resolvedUrls!.local[0]!}?seed=1`);
       await page.waitForSelector('html[data-state="ready"]', { state: 'attached', timeout: 60_000 });
       await run(page, say);
       say(problems.length === 0, `console ${problems.join(' | ') || 'clean'}`);

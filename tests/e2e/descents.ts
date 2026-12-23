@@ -8,8 +8,8 @@ import { loadWorldFromDisk } from '../../src/world/disk.ts';
 
 const world = await loadWorldFromDisk();
 const obstacles = createObstacles(world);
-// The 1280x720 window: panel 155 px, call card 105 px.
-const W = 1280, H = 720, PANEL = 155, CARD = 105;
+// The 1280x720 window: the instruments stand in the corners, 95 px high; the call card takes 80 px.
+const W = 1280, H = 720, PANEL = 0, CORNER = 95, CARD = 80;
 const cam = new THREE.PerspectiveCamera(60, W / H, 1, 14000);
 const p = new THREE.Vector3();
 
@@ -36,7 +36,7 @@ const project = (x: number, y: number, z: number, c: { x: number; y: number; z: 
   if (p.z >= -cam.near) return null;
   p.applyMatrix4(cam.projectionMatrix);
   const sx = ((p.x + 1) / 2) * W, sy = ((1 - p.y) / 2) * H - PANEL / 2;
-  if (sx < 0 || sx > W || sy < CARD || sy > H - PANEL) return false;
+  if (sx < 0 || sx > W || sy < CARD || (sy > H - CORNER && (sx < 345 || sx > W - 240))) return false;
   const dx = x - c.x, dy = y - c.y, dz = z - c.z, l = Math.hypot(dx, dy, dz);
   for (let d = 1; d < l - 1.5; d += 0.75) if (obstacles.blocked(c.x + (dx * d) / l, c.y + (dy * d) / l, c.z + (dz * d) / l, 0.1)) return false;
   return true;

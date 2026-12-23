@@ -17,6 +17,65 @@ const heli = { x: 485, up: 40, z: 262, heading: 0 };
 
 type Case = Setup & { size?: [number, number]; frames?: number; later?: Partial<Mission>; act?: (page: Page) => Promise<unknown> };
 const at = (x: number, y: number, z: number, lx: number, ly: number, lz: number) => ({ pos: { x, y, z }, lookAt: { x: lx, y: ly, z: lz }, fov: 60 });
+/** A roof near the base, and others downtown. */
+const ROOF = { x: 454, z: 68 };
+const burn = (heat: number, radius = 9): Setup['fires'] => [{ ...ROOF, radius, heat }];
+const fireCall: Setup['mission'] = { ...ROOF, type: 'fire', radius: 14, stage: 'work', timeLeft: 210, timeLimit: 300 };
+const wind = { x: 3, y: 0, z: 1.5 };
+const hover = { x: 454, up: 32, z: 68, heading: 0.3 };
+const SHOP: Setup['shop'] = [
+  { order: { do: 'refuel' }, label: 'Fill the tank', price: 90, state: 'open' },
+  { order: { do: 'repair' }, label: 'Repair 62 of 67 damage', price: 1240, state: 'open' },
+  { order: { do: 'buy', model: 'chinook-arch' }, label: 'Buy the Chinook Arch', price: 15000, state: 'short' },
+  { order: { do: 'fly', model: 'magpie' }, label: 'Flying the Magpie', price: 0, state: 'done' },
+];
+const parked: Partial<Case> & Pick<Case, 'heli' | 'cars'> = { follow: 'chase', heli: { x: 520, up: 0, z: 238, heading: 0 }, cars: 200, shop: SHOP, reputation: 46, more: { grounded: true, damage: 67, fuel: 0.7 } };
+const SIZES: [string, [number, number]][] = [['1280', [1280, 720]], ['800', [800, 600]], ['390', [390, 844]]];
+const sized = (name: string, c: Case): [string, Case][] => SIZES.map(([label, size]) => [`${name}-${label}`, { ...c, size }]);
+const bucket = { bucket: true, water: 1 };
+/** On the way to the fire above: river 870 m off, its bank, and open water. */
+const thirsty: Pick<Case, 'cars' | 'fires' | 'mission' | 'wind' | 'reputation' | 'more'> = { cars: 100, fires: burn(1), mission: { ...fireCall, stage: 'reach', place: 'Ramsay' }, wind, reputation: 30, more: { bucket: true } };
+const DIP: Case = { ...thirsty, follow: 'chase', heli: { x: 320, up: 7, z: -820, heading: 2.9 } };
+const FILL: Case = { ...DIP, heli: { ...DIP.heli, up: 3.5 }, more: { bucket: true, water: 0.1 }, filling: 0.3 };
+const POUR: Case = { ...thirsty, follow: 'chase', heli: hover, mission: { ...fireCall, place: 'Ramsay', progress: 0.2 }, more: { ...bucket, water: 0.6, pouring: true } };
+const WET: Record<string, Case> = {
+  ...Object.fromEntries(sized('wet-far', { ...thirsty, follow: 'chase', heli })),
+  ...Object.fromEntries(sized('wet-dip', DIP)),
+  ...Object.fromEntries(sized('wet-fill', FILL)),
+  ...Object.fromEntries(sized('wet-pour', POUR)),
+  ...Object.fromEntries(sized('wet-two', { ...thirsty, follow: 'chase', heli, others: [{ x: 100, z: -940, type: 'jam', radius: 40, place: 'Downtown' }], events: [{ t: 'update', mission: 2, text: 'It works! One of them found first gear.' }] })),
+  'wet-behind-390': { ...thirsty, follow: 'chase', heli: { ...heli, heading: 3.4 }, size: [390, 844] },
+  'wet-bank': { ...thirsty, follow: 'chase', heli: { x: 805, up: 12, z: -540, heading: 1.57 } },
+  'wet-map': { ...thirsty, follow: 'chase', heli, map: true },
+  'wet-dip-cockpit': { ...DIP, follow: 'cockpit' },
+  'wet-pour-cockpit': { ...POUR, follow: 'cockpit' },
+  'wet-fill-down': { ...FILL, follow: 'cockpit', down: true },
+};
+const FIRES: Record<string, Case> = {
+  'fire-near': { cam: at(515, 48, 130, 454, 32, 68), heli: { ...heli, x: 700 }, cars: 100, fires: burn(1), wind },
+  'fire-weak': { cam: at(515, 48, 130, 454, 32, 68), heli: { ...heli, x: 700 }, cars: 100, fires: burn(0.25), wind },
+  'fire-far': { follow: 'chase', heli: { x: 1500, up: 150, z: 700, heading: 5.2 }, cars: 100, fires: burn(1), mission: { ...fireCall, stage: 'reach' }, wind, reputation: 30 },
+  'fire-far-plain': { cam: at(1500, 170, 700, 454, 60, 68), heli, cars: 100, fires: burn(1), wind },
+  'fire-far-weak-plain': { cam: at(1500, 170, 700, 454, 60, 68), heli, cars: 100, fires: burn(0.3), wind },
+  'fire-2km-plain': { cam: at(1900, 200, 1500, 454, 60, 68), heli, cars: 100, fires: burn(0.55), wind },
+  'fire-far-weak': { follow: 'chase', heli: { x: 1500, up: 150, z: 700, heading: 5.2 }, cars: 100, fires: burn(0.3), mission: { ...fireCall, stage: 'reach' }, wind, more: bucket },
+  ...Object.fromEntries(sized('fire-pour', { follow: 'chase', heli: hover, cars: 100, fires: burn(0.7), mission: fireCall, wind, more: { ...bucket, water: 0.6, pouring: true }, events: [{ t: 'drench', at: { x: 454, y: 20, z: 68 } }], reputation: 30, frames: 240 })),
+  'fire-miss': { cam: at(515, 42, 118, 480, 22, 74), heli: { x: 484, up: 36, z: 68, heading: 0 }, cars: 0, fires: burn(0.7), wind, more: { ...bucket, pouring: true }, frames: 150 },
+  'fire-down': { follow: 'chase', heli: hover, cars: 100, fires: burn(0.7), mission: fireCall, wind, more: bucket, down: true },
+  'fire-cockpit': { follow: 'cockpit', heli: { x: 470, up: 40, z: 160, heading: -0.17 + 2 * Math.PI }, cars: 100, fires: burn(0.8), mission: { ...fireCall, stage: 'reach' }, wind, more: bucket },
+  'bucket-near': { cam: at(495, 29, 250, 485, 30, 240), heli: { x: 485, up: 28, z: 240, heading: 0.6 }, cars: 0, more: bucket },
+  'bucket-empty': { follow: 'chase', heli: { x: 300, up: 14, z: -950, heading: 5 }, cars: 0, fires: burn(1), mission: { ...fireCall, stage: 'reach' }, more: { bucket: true } },
+  'bucket-fast': { follow: 'chase', heli: { x: 700, up: 70, z: 400, heading: 5.2 }, cars: 100, fires: burn(1), mission: { ...fireCall, stage: 'reach' }, wind, more: { ...bucket, vel: { x: -46, y: 0, z: -24 } }, frames: 60 },
+  shout: { follow: 'chase', heli: { x: 90, up: 26, z: -930, heading: 1.2 }, cars: 200, mission: { x: 100, z: -940, type: 'jam', radius: 40, stage: 'work', progress: 0.4, place: 'Downtown' }, more: { shouting: true }, reputation: 72 },
+  'model-magpie': { cam: at(497, 36, 247, 485, 31, 241), heli: { x: 485, up: 28, z: 240, heading: 0.6 }, cars: 0 },
+  'model-arch': { cam: at(497, 36, 247, 485, 31, 241), heli: { x: 485, up: 28, z: 240, heading: 0.6 }, cars: 0, more: { model: 'chinook-arch' } },
+  'model-arch-chase': { follow: 'chase', heli, cars: 100, more: { model: 'chinook-arch', bucket: true, water: 0.4 }, reputation: 88, money: 23400 },
+  ...Object.fromEntries(sized('shop', { ...parked })),
+  ...Object.fromEntries(sized('shop-map', { ...parked, map: true, mission: far })),
+  'shop-call': { ...parked, mission: far, others: [call], events: [{ t: 'order', ok: false, amount: 0, text: 'Not enough money for that yet.' }] },
+  'calls-second': { follow: 'chase', heli, cars: 200, mission: far, others: [{ ...fireCall, stage: 'reach' }, { x: 100, z: -940, type: 'jam', radius: 40 }], fires: burn(0.8), next: 1, wind },
+  'calls-map': { follow: 'chase', heli, cars: 200, mission: far, others: [{ ...fireCall, stage: 'reach' }, { x: 100, z: -940, type: 'jam', radius: 40 }], fires: burn(0.8), next: 1, wind, map: true },
+};
 const CASES: Record<string, Case> = {
   'traffic-above': { cam: at(240, 125, -700, 90, 0, -930), heli, cars: 300 },
   'traffic-street': { cam: at(-651, 13, -500, -663, 7, -560), heli, cars: 300, reach: 260 },
@@ -47,6 +106,8 @@ const CASES: Record<string, Case> = {
   'narrow-hurry': { size: [700, 900], follow: 'cockpit', heli: { ...heli, heading: 1.9 }, cars: 200, crowd, mission: { ...call, timeLeft: 14 } },
   map: { follow: 'chase', heli, cars: 200, crowd, mission: call, map: true },
   'narrow-map': { size: [700, 900], follow: 'chase', heli, cars: 200, crowd, mission: far, map: true },
+  ...FIRES,
+  ...WET,
 };
 const glide = (cars: number): Setup[] => [
   { cam: at(-100, 200, 500, -300, 60, -300), heli, cars }, { cam: at(200, 150, 900, -600, 0, 300), heli, cars }, { cam: at(260, 130, -640, 60, 0, -960), heli, cars },
@@ -75,7 +136,7 @@ const life = <A, R>(page: Page, f: (l: Life, a: A) => Promise<R>, a: A): Promise
   page.evaluate(`(${f.toString()})(globalThis.life, ${JSON.stringify(a)})`) as Promise<R>;
 
 const wanted = process.argv.slice(2);
-const jobs: (() => Promise<void>)[] = Object.entries(CASES).filter(([name]) => !wanted.length || wanted.includes(name)).map(([name, { size, frames = 90, ...setup }]) => async () => {
+const jobs: (() => Promise<void>)[] = Object.entries(CASES).filter(([name]) => !wanted.length || wanted.some((w) => name === w || (w.endsWith('*') && name.startsWith(w.slice(0, -1))))).map(([name, { size, frames = 90, ...setup }]) => async () => {
   const { page, problems } = await launch(setup, size);
   const stats = await life(page, (l, n) => l.run(n), frames);
   await page.screenshot({ path: `artifacts/life-${name}.png` });
@@ -105,6 +166,33 @@ if (wanted.includes('play')) for (const [label, size, camera] of SEEDS) jobs.pus
   if (problems.length) { console.log('FAIL', label, problems.join(' | ')); process.exitCode = 1; }
   await page.close();
 });
+/** The real sim, played through a fire and a jam, then home to the shop. */
+const FILMS: Record<string, { type: 'fire' | 'jam'; size?: [number, number]; follow?: 'cockpit'; shots: [string, string, number][] }> = {
+  'real-fire': { type: 'fire', shots: [
+    ['1-call', 's.missions.length > 0 && s.tick > 0', 60], ['1-turn', 's.missions.length > 0 && s.tick > 0', 80], ['2-dip', 's.heli.water > 0.5', 0], ['3-carry', 's.heli.water >= 1 && s.heli.vel.x ** 2 + s.heli.vel.z ** 2 > 900', 60], ['4-pour', 's.heli.pouring', 80], ['5-hit', 's.events.some((e) => e.t === "drench")', 40],
+    ['6-out', 's.events.some((e) => e.t === "quench")', 50], ['7-smoke', 's.events.some((e) => e.t === "quench")', 230], ['8-shop', 's.shop', 60], ['9-bought', 's.events.some((e) => e.t === "order" && s.heli.model === "chinook-arch")', 50],
+  ] },
+  'real-jam': { type: 'jam', shots: [['1-call', 's.missions.length > 0', 60], ['2-shout', 's.missions.some((m) => m.progress > 0.4)', 0], ['3-won', 's.missions.some((m) => m.status === "won")', 60]] },
+};
+FILMS['real-fire-800'] = { ...FILMS['real-fire']!, size: [800, 600] };
+FILMS['real-fire-390'] = { ...FILMS['real-fire']!, size: [390, 844] };
+for (const [name, { type, size = [1280, 720] as [number, number], shots }] of Object.entries(FILMS)) if (wanted.includes(name)) jobs.push(async () => {
+  const { page, problems } = await open(size);
+  const run = <T>(code: string) => page.evaluate(code) as Promise<T>;
+  await page.evaluate(async (t) => { const g = globalThis as unknown as { record(c: string, t: string, seed: number): Promise<unknown>; f: unknown }; g.f = await g.record('chase', t, 1); }, type);
+  if (size[0] === 1280) console.log(name, await run('JSON.stringify([f.result, f.home])'), (await run<string[]>('f.said')).join('\n  '));
+  let from = 0;
+  for (const [label, test, after] of shots) {
+    const at = await run<number>(`f.find(${JSON.stringify(test)}, ${from})`);
+    if (at < 0) { console.log('FAIL', name, label, 'never happened'); process.exitCode = 1; continue; }
+    const state = await run(`f.playTo(Math.min(${at} + ${after}, f.length - 1), 300)`);
+    from = at;
+    await page.screenshot({ path: `artifacts/life-${name}-${label}.png` });
+    console.log('OK  ', name, label, JSON.stringify(state));
+  }
+  if (problems.length) { console.log('FAIL', name, problems.join(' | ')); process.exitCode = 1; }
+  await page.close();
+});
 if (wanted.includes('shimmer')) for (const cars of [0, 300]) glide(cars).forEach((setup, i) => jobs.push(async () => {
   const { page } = await launch(setup, [1280, 800]);
   await life(page, (l, n) => l.run(n), 30);
@@ -119,6 +207,12 @@ try {
     // On its own, so nothing else distorts it.
     const { page } = await launch({ follow: 'chase', heli: { x: 300, up: 150, z: 200, heading: 4.9 }, cars: 300, crowd, mission: call }, [1920, 1080]);
     console.log('time', JSON.stringify(await life(page, (l, n) => l.time(n, 50), 900)));
+    await page.close();
+    // Everything at once: fires round the helicopter, water pouring, the megaphone, three calls and the big map.
+    const many = [[454, 68], [392, 201], [157, -754], [45, -750], [505, 257], [170, -687]].map(([x, z]) => ({ x: x!, z: z!, radius: 9, heat: 1 }));
+    const busy = await launch({ follow: 'chase', heli: { x: 500, up: 60, z: 160, heading: 5.6 }, cars: 300, crowd, fires: many, wind, map: true, reputation: 70, mission: { ...fireCall, stage: 'reach' }, others: [call, far], more: { ...bucket, pouring: true, shouting: true } }, [1920, 1080]);
+    console.log('time, all at once', JSON.stringify(await life(busy.page, (l, n) => l.time(n, 20), 900)));
+    await busy.page.screenshot({ path: 'artifacts/life-all-at-once.png' });
   }
 } finally {
   await browser.close();

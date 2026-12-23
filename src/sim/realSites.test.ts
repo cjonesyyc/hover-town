@@ -20,7 +20,7 @@ it('patients all over the map are on dry, open, gentle ground with room to land 
     const heli = { pos: { ...from.pos }, fuel: 1 } as unknown as Heli;
     for (let i = 0; i < 400; i++) {
       tries++;
-      const c = medevac.offer({ world, roads: roadsOf(world), rng, findPrisms, base, heli, earlier }, 1);
+      const c = medevac.offer({ world, roads: roadsOf(world), rng, findPrisms, base, heli, earlier, reputation: earlier * 8, burning: new Set() }, 1);
       if (!c) continue;
       calls++;
       towns.add(c.mission.place);

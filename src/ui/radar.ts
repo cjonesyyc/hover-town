@@ -37,10 +37,10 @@ export const bakeMap = (world: World): HTMLCanvasElement => {
 
 const MARK = { base: ['B', '#ffd24a'], hospital: ['H', '#ffffff'] } as const;
 
-/** Draws the map around `centre` (world metres) into a box. `turn` is the heading shown upwards; `cell` is metres per pixel, `fine` how many steps each pixel is split into. */
+/** Draws the map around `centre` (world metres) into a box. `turn` is the heading shown upwards; `cell` is metres per pixel, `fine` how many steps each pixel is split into. `chosen` is the id of the call the panel shows: only that one blinks. `water` is where to fill the bucket; it blinks instead. */
 export const drawRadar = (
   ctx: CanvasRenderingContext2D, text: DrawText, map: HTMLCanvasElement, world: World, snap: Snapshot, blink: boolean,
-  box: { x: number; y: number; w: number; h: number }, centre: { x: number; z: number }, turn: number, cell: number, fine = 1,
+  box: { x: number; y: number; w: number; h: number }, centre: { x: number; z: number }, turn: number, cell: number, fine = 1, chosen = NaN, water: { x: number; z: number } | null = null,
 ): void => {
   const snapTo = (v: number) => Math.round(v * fine) / fine;
   const { x, y, w, h } = box;
@@ -77,6 +77,7 @@ export const drawRadar = (
   };
   /** Zoomed in, the landing circle is drawn to scale instead of a letter on top of it. */
   const close = cell < 8;
+  const beyond = (m: Mission) => { const dx = m.target.x - centre.x, dz = m.target.z - centre.z; return Math.max(Math.abs(dx * cos + dz * sin) / w, Math.abs(dz * cos - dx * sin) / h) * 2 > cell + m.radius / w; };
   const target = (m: Mission) => {
     const dx = (m.target.x - centre.x) / cell, dz = (m.target.z - centre.z) / cell;
     const mx = snapTo(cx + dx * cos + dz * sin), my = snapTo(cy - dx * sin + dz * cos);
@@ -84,18 +85,28 @@ export const drawRadar = (
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
-    ctx.strokeStyle = '#ff9a3c';
+    ctx.strokeStyle = m.id === chosen ? '#ff9a3c' : '#c9b48a';
     ctx.beginPath();
     ctx.arc(mx + 0.5, my + 0.5, m.radius / cell, 0, 2 * Math.PI);
     ctx.stroke();
-    ctx.fillStyle = blink ? '#ff9a3c' : '#ffffff';
+    ctx.fillStyle = blink && m.id === chosen ? '#ff9a3c' : '#ffffff';
     ctx.fillRect(mx - 1, my - 1, 3, 3);
     ctx.restore();
   };
   const onTarget = (px: number, pz: number) => close && snap.missions.some((m) => m.status === 'active' && Math.hypot(m.target.x - px, m.target.z - pz) < 40);
   for (const p of world.places) if ((p.kind === 'base' || p.kind === 'hospital') && !onTarget(p.pos.x, p.pos.z)) mark(p.pos.x, p.pos.z, MARK[p.kind][0], MARK[p.kind][1]);
+  // On the rim the water and the fire may share a spot, so they take turns on top.
+  const pool = () => { if (water) mark(water.x, water.z, 'W', blink ? '#74c8ee' : '#dff4ff', blink); };
+  if (!blink) pool();
+  // Zoomed in on something else, a call out of reach still shows on the rim.
+  if (close) for (const m of snap.missions) if (m.status === 'active' && beyond(m)) mark(m.target.x, m.target.z, '!', m.id === chosen ? '#ff9a3c' : '#c9b48a');
   // The target blinks between two looks, so it never vanishes.
-  for (const m of snap.missions) if (m.status === 'active' && !close) mark(m.target.x, m.target.z, '!', blink ? '#ff9a3c' : '#fff2d0', blink);
+  if (!close) {
+    for (const m of snap.missions) if (m.status === 'active' && m.id !== chosen) mark(m.target.x, m.target.z, '!', '#c9b48a');
+    for (const m of snap.missions) if (m.status === 'active' && m.id === chosen) mark(m.target.x, m.target.z, '!', blink || water ? '#ff9a3c' : '#fff2d0', blink && !water);
+  }
+
+  if (blink) pool();
 
   // Helicopter arrow, then the target over it when they are this close.
   const ax = (pos.x - centre.x) / cell, az = (pos.z - centre.z) / cell;

@@ -29,7 +29,7 @@ const hud = fixed ? document.createElement('div') : document.getElementById('hud
 const view = createView(document.getElementById('view') as HTMLCanvasElement, hud, world, fixed);
 view.setCamera(params.get('follow') === 'cockpit' ? 'cockpit' : 'chase');
 view.resize(innerWidth, innerHeight);
-const sim = createSim(world, Number(params.get('seed') ?? 1));
+const sim = createSim(world, Number(params.get('seed') ?? 1), params.get('save') ?? undefined);
 let last: Snapshot = sim.step(IDLE);
 await view.ready();
 const ready = performance.now();
@@ -43,6 +43,7 @@ const share = (list: number[], p: number) => [...list].sort((a, b) => a - b)[Mat
 const game = {
   load: { fetchMs: fetched - t0, viewMs: ready - fetched, sinceNavigationMs: ready },
   heli: () => last.heli,
+  snap: () => ({ missions: [...last.missions], fires: last.fires.length, shop: last.shop }),
   stats: () => view.stats(),
   /** Draws `n` frames without moving time, so meshes and textures can finish. */
   settle: async (n = 120) => {

@@ -215,7 +215,7 @@ try {
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
       // The bridge flights begin beside the bridge: crossing the city first is what `downtown` tests.
       if (name.startsWith('bridge')) await page.route('**/world/places.json*', (route) => route.fulfill({ json: world.places.map((q) => (q.kind === 'base' ? { ...q, pos: { x: 66, y: world.heightAt(66, NEAR_BRIDGE), z: NEAR_BRIDGE }, heading: Math.PI / 2 } : q)) }));
-      await page.goto(server.resolvedUrls!.local[0]!);
+      await page.goto(`${server.resolvedUrls!.local[0]!}?seed=1`);
       await page.waitForSelector('html[data-state="ready"]', { state: 'attached', timeout: 45_000 });
       await run(page, say);
       say(problems.length === 0, `${name}: console ${problems.join(' | ') || 'clean'}`);

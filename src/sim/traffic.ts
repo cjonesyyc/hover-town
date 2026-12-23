@@ -1,8 +1,9 @@
 import { createRng, type Vec3, type World } from '../contracts/index.ts';
 import { clamp, wrapAngle } from './math.ts';
+import type { Jam } from './missions/call.ts';
 import { along, headingOf, roadsOf, type Lane, type Path, type Spot, type Turn } from './roads.ts';
 import { createSlots } from './slots.ts';
-import { DT, MAGPIE, ROAD, TRAFFIC } from './tuning.ts';
+import { DT, JAM, MAGPIE, ROAD, TRAFFIC } from './tuning.ts';
 
 /** Something cars stop for. `y` is its lowest point; `low` is how far above the road it still matters. */
 export interface Obstacle extends Vec3 { r: number; low: number }
@@ -42,8 +43,12 @@ interface Car {
   /** The car that left the same lane before it. */
   prior: Car | null;
   gone: boolean;
+  /** The jam whose knot it stands in, and the one it has been let out of. */
+  stuck: Jam | null;
+  freed: Jam | null;
 }
 
+const NOBODY: readonly Car[] = [];
 const SPACE = TRAFFIC.length + TRAFFIC.gap;
 /** Speed from which it can still slow down to `v` within d metres. */
 const slowing = (v: number, d: number) => Math.sqrt(v * v + 2 * TRAFFIC.brake * Math.max(0, d));
@@ -90,12 +95,10 @@ export const createTraffic = (world: World, seed: number) => {
   /** Cars by place, in squares as wide as a driver looks for others. */
   const grid = new Map<number, Car[]>();
   const cellOf = (x: number, z: number) => Math.floor(z / 40) * 10000 + Math.floor(x / 40);
-  const nearby = function* (car: Car) {
-    const k = cellOf(car.x, car.z);
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) yield* grid.get(k + j * 10000 + i) ?? [];
-  };
   let wanted = 0, untilCount = 0, ticks = 0;
   let obstacles: readonly Obstacle[] = [];
+  /** Jams with the most cars they ever held and whether their cars have been put on the road. */
+  let knots: { jam: Jam; most: number; filled: boolean }[] = [];
 
   const plan = (car: Car, avoidFull: boolean): Turn | null => {
     const turns = roads.turns(car.lane.id), two = roads.lanes(car.lane.way) === 2;
@@ -173,15 +176,16 @@ export const createTraffic = (world: World, seed: number) => {
   };
 
   /** Metres to the first car standing or driving across the way that is not on the same lane, or Infinity. */
-  const crossedIn = (car: Car): { d: number; v: number } => {
+  const crossedIn = (car: Car, stuckOnly = false): { d: number; v: number } => {
     const reach = Math.min(30, (car.v * car.v) / (2 * TRAFFIC.brake) + 7);
     const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
     let nearest = Infinity, v = 0;
     const others: Car[] = [];
-    for (const o of nearby(car)) {
-      if (o === car || o.lane === car.lane || Math.abs(o.y - car.y) > 2.5) continue;
+    const k = cellOf(car.x, car.z), far = (reach + TRAFFIC.length) ** 2;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const o of grid.get(k + j * 10000 + i) ?? NOBODY) {
+      if (o === car || (stuckOnly && !o.stuck) || o.lane === car.lane) continue;
       const dx = o.x - car.x, dz = o.z - car.z;
-      if (dx * fx + dz * fz > -TRAFFIC.length && Math.hypot(dx, dz) < reach + TRAFFIC.length) others.push(o);
+      if (dx * dx + dz * dz < far && dx * fx + dz * fz > -TRAFFIC.length && Math.abs(o.y - car.y) <= 2.5) others.push(o);
     }
     if (!others.length) return { d: nearest, v };
     for (let d = 2; d <= reach && nearest === Infinity; d += 1.5) {
@@ -235,9 +239,10 @@ export const createTraffic = (world: World, seed: number) => {
     if (blocked < Infinity) speed = Math.min(speed, slowing(0, blocked - TRAFFIC.length / 2 - 1) * (blocked > TRAFFIC.length / 2 + 1 ? 1 : 0));
 
     car.pushy = car.still > TRAFFIC.pushAfter ? 4 : car.pushy - DT;
-    if (car.pushy <= 0) {
+    // Not even then through cars that are stuck in a jam: they wait until it clears.
+    if (car.pushy <= 0 || knots.length) {
       const other = car.crossing;
-      if (ticks % TRAFFIC.glance === car.slot % TRAFFIC.glance) { const seen = crossedIn(car); other.d = seen.d; other.v = seen.v; }
+      if (ticks % TRAFFIC.glance === car.slot % TRAFFIC.glance) { const seen = crossedIn(car, car.pushy > 0); other.d = seen.d; other.v = seen.v; }
       if (other.d < Infinity) {
         const free = other.d - TRAFFIC.length / 2 - 1;
         speed = Math.min(speed, free > 0 ? slowing(other.v, free) : other.v * 0.8);
@@ -279,6 +284,7 @@ export const createTraffic = (world: World, seed: number) => {
       }
     }
 
+    if (car.stuck) speed = 0;
     car.v = Math.max(0, car.v + clamp(speed - car.v, -TRAFFIC.brakeHard * DT, TRAFFIC.accel * DT));
     car.still = car.v < 0.1 ? car.still + DT : 0;
     const moved = car.v * DT;
@@ -324,6 +330,81 @@ export const createTraffic = (world: World, seed: number) => {
     car.y = Math.max(world.heightAt(car.x, car.z), along(path, s).deck) + car.lift;
   };
 
+  /** Puts a car on a lane if there is space, both for it and in the snapshot. */
+  const place = (lane: Lane, s: number, keen: number, v: number): Car | null => {
+    const at = along(lane.path, s), list = onLane.of(lane.id);
+    if (cars.some((o) => !o.gone && Math.hypot(o.x - at.x, o.z - at.z) < SPACE)) return null;
+    const slot = slots.take(at.x, at.z);
+    if (slot < 0) return null;
+    const car: Car = {
+      slot, lane, s, v, keen, x: at.x, y: 0, z: at.z,
+      heading: headingOf(at.ux, at.uz), lift: roads.cover(lane.path, s), pushy: 0, crossing: { d: Infinity, v: 0 },
+      via: null, next: null, holding: null, wait: 0, sinceTry: 0, still: 0, room: true, prior: null, gone: false, stuck: null, freed: null,
+    };
+    car.y = roads.heightAt(at) + car.lift;
+    car.next = plan(car, false);
+    const before = list.findIndex((o) => o.s < s);
+    onLane.add(lane.id, car, before < 0 ? Infinity : before);
+    cars.push(car);
+    return car;
+  };
+
+  /** Fills the lanes at a jam with standing cars, while it is still far enough away for nobody to see them appear. */
+  const queueUp = (jam: Jam, { pos, jumped }: Viewer) => {
+    const seen = (x: number, z: number) => !jumped && Math.hypot(x - pos.x, z - pos.z) < TRAFFIC.appearNear;
+    const ids = new Set(roads.spots(jam.x, jam.z).filter((p) => Math.hypot(p.x - jam.x, p.z - jam.z) < jam.r).flatMap((p) => [0, 1, 2, 3].map((l) => p.edge * 4 + l)));
+    for (const id of ids) {
+      if (!roads.open(id)) continue;
+      const lane = roads.lane(id);
+      let s = 0, nearest = Infinity;
+      for (let d = 0; d <= lane.path.length; d += 2) {
+        const p = along(lane.path, d), away = Math.hypot(p.x - jam.x, p.z - jam.z);
+        if (away < nearest) { nearest = away; s = d; }
+      }
+      if (nearest > jam.r) continue;
+      s = Math.min(s + SPACE / 2, lane.stop);
+      for (let k = 0; k < JAM.queue && s > lane.clear; k++, s -= SPACE + rng() * 2) {
+        const p = along(lane.path, s);
+        if (seen(p.x, p.z)) continue;
+        // On a full map the furthest cars make room.
+        if (cars.length >= TRAFFIC.most) {
+          const spare = cars.reduce((a, b) => (Math.hypot(a.x - pos.x, a.z - pos.z) >= Math.hypot(b.x - pos.x, b.z - pos.z) ? a : b));
+          if (seen(spare.x, spare.z) || spare.stuck) return;
+          remove(spare);
+          cars = cars.filter((c) => c !== spare);
+        }
+        place(lane, s, TRAFFIC.slowest + rng() * (TRAFFIC.fastest - TRAFFIC.slowest), 0);
+      }
+    }
+  };
+
+  /** Drivers who reach the knot of a jam give up; as its hold weakens the foremost drive on. */
+  const holdUp = (jams: readonly Jam[], viewer: Viewer) => {
+    knots = knots.filter(({ jam }) => jams.includes(jam));
+    for (const jam of jams) if (!knots.some((k) => k.jam === jam)) knots.push({ jam, most: 0, filled: false });
+    for (const car of cars) if (car.stuck && !jams.includes(car.stuck)) { car.stuck = null; car.still = 0; }
+    for (const knot of knots) {
+      const { jam } = knot, away = Math.hypot(jam.x - viewer.pos.x, jam.z - viewer.pos.z);
+      if (away > TRAFFIC.vanish) knot.filled = false;
+      else if (!knot.filled && (viewer.jumped || away < TRAFFIC.appearFar)) { knot.filled = true; queueUp(jam, viewer); }
+      const held: Car[] = [];
+      for (const car of cars) {
+        if (!car.stuck && car.freed !== jam && Math.hypot(car.x - jam.x, car.z - jam.z) < jam.r && Math.abs(car.y - jam.y) < 4) car.stuck = jam;
+        if (car.stuck === jam) held.push(car);
+      }
+      if (jam.hold >= 1) { knot.most = held.length; continue; }
+      knot.most = Math.max(knot.most, held.length);
+      while (held.length > Math.ceil(knot.most * jam.hold)) {
+        // One with nobody stuck in front of it on its lane.
+        const i = Math.max(0, held.findIndex((c) => { const list = onLane.of(c.lane.id); return !list.slice(0, list.indexOf(c)).some((o) => o.stuck); }));
+        const [car] = held.splice(i, 1);
+        car!.stuck = null;
+        car!.freed = jam;
+        car!.still = 0;
+      }
+    }
+  };
+
   const spawn = ({ pos, vel }: Viewer, near: number) => {
     const speed = Math.hypot(vel.x, vel.z);
     const angle = rng() < (TRAFFIC.ahead * speed) / MAGPIE.topSpeed
@@ -339,28 +420,15 @@ export const createTraffic = (world: World, seed: number) => {
     if (!roads.open(id)) return;
     const lane = roads.lane(id);
     const s = clamp((way % 2 ? 1 - spot.share : spot.share) * lane.path.length, lane.clear, lane.stop);
-    const list = onLane.of(lane.id);
-    if (list.some((o) => Math.abs(o.s - s) < SPACE * 1.5)) return;
+    if (onLane.of(lane.id).some((o) => Math.abs(o.s - s) < SPACE * 1.5)) return;
     const at = along(lane.path, s);
     const away = Math.hypot(at.x - pos.x, at.z - pos.z);
     if (away < near || away > TRAFFIC.vanish - 10) return;
-    if (cars.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < SPACE)) return;
-    const slot = slots.take(at.x, at.z);
-    if (slot < 0) return;
     const keen = TRAFFIC.slowest + rng() * (TRAFFIC.fastest - TRAFFIC.slowest);
-    const car: Car = {
-      slot, lane, s, v: Math.min(lane.limit * keen, slowing(0, lane.stop - s)), keen, x: at.x, y: 0, z: at.z,
-      heading: headingOf(at.ux, at.uz), lift: roads.cover(lane.path, s), pushy: 0, crossing: { d: Infinity, v: 0 },
-      via: null, next: null, holding: null, wait: 0, sinceTry: 0, still: 0, room: true, prior: null, gone: false,
-    };
-    car.y = roads.heightAt(at) + car.lift;
-    car.next = plan(car, false);
-    const before = list.findIndex((o) => o.s < s);
-    onLane.add(lane.id, car, before < 0 ? Infinity : before);
-    cars.push(car);
+    place(lane, s, keen, Math.min(lane.limit * keen, slowing(0, lane.stop - s)));
   };
 
-  return (viewer: Viewer, blocks: readonly Obstacle[]): Float32Array => {
+  const step = (viewer: Viewer, blocks: readonly Obstacle[], jams: readonly Jam[] = []): Float32Array => {
     obstacles = blocks;
     const { pos, jumped } = viewer;
     ticks++;
@@ -370,10 +438,11 @@ export const createTraffic = (world: World, seed: number) => {
       if (cell) cell.push(car);
       else grid.set(k, [car]);
     }
+    if (jams.length || knots.length) holdUp(jams, viewer);
     for (const car of cars) drive(car);
     for (const car of cars) {
       const away = Math.hypot(car.x - pos.x, car.z - pos.z);
-      if (away > TRAFFIC.vanish || (away > TRAFFIC.appearNear && car.still > TRAFFIC.giveUp)) remove(car);
+      if (away > TRAFFIC.vanish || (away > TRAFFIC.appearNear && !car.stuck && car.still > TRAFFIC.giveUp)) remove(car);
     }
     cars = cars.filter((c) => !c.gone);
     untilCount -= DT;
@@ -386,4 +455,7 @@ export const createTraffic = (world: World, seed: number) => {
     for (const { slot, x, y, z, heading } of cars) slots.put(slot, x, y, z, heading);
     return slots.flush();
   };
+  /** Cars that have stood for a few seconds near a point. */
+  const waitingNear = (x: number, z: number, r: number) => cars.reduce((n, c) => (c.still > 3 && Math.hypot(c.x - x, c.z - z) < r ? n + 1 : n), 0);
+  return { step, waitingNear };
 };
