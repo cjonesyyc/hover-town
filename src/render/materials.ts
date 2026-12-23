@@ -100,26 +100,75 @@ export const PEOPLE_FADE = [190, 270] as const;
 /** People who need help stay in view longer. */
 export const HELP_FADE = [330, 460] as const;
 
-/** Instanced cars. place = x, y, z, heading; pose = slope ahead, slope to the right, size; paint = body colour. A negative vertex colour means "paint, this bright". */
-export const carMaterial = () => shader(
-  `${VERTEX_HEAD} in vec3 color; in vec4 place; in vec3 pose; in vec3 paint; out vec3 vColor; out float vSolid; ${LIGHT_GLSL}
+/** Cars in a pursuit must be found from the air, so they are seen from further off. */
+export const CHASERS_FADE = [620, 820] as const;
+/** Flashes of the police lights a second. Slow enough to be easy on the eyes. */
+const FLASH = 1.6;
+
+/**
+ * Instanced cars. place = x, y, z, heading; pose = slope ahead, slope to the right, size; paint = body colour. A negative red in a vertex colour
+ * means "paint, this bright". With `time` these are the cars of a pursuit: below −1 it means `trim`, and a green of 2 or 3 is a red or blue flashing lamp.
+ */
+export const carMaterial = (time?: THREE.IUniform<number>) => shader(
+  `${VERTEX_HEAD} in vec3 color; in vec4 place; in vec3 pose; in vec3 paint; ${time ? 'in vec3 trim; uniform float uTime;' : ''} out vec3 vColor; out float vSolid; ${LIGHT_GLSL}
   void main() {
     float c = cos(place.w), s = sin(place.w);
     // A little larger from afar, as old games did.
     float d = distance(place.xyz, cameraPosition);
-    vec3 p = position * pose.z * mix(1.0, 1.3, smoothstep(60.0, 240.0, d));
+    vec3 p = position * pose.z * ${time ? 'mix(1.1, 2.1, smoothstep(40.0, 260.0, d))' : 'mix(1.0, 1.3, smoothstep(60.0, 240.0, d))'};
     // Leaning by shearing keeps all four wheels on the road.
     p.y += pose.y * p.x - pose.x * p.z;
     vec3 n = normalize(vec3(normal.x - pose.y * normal.y, normal.y, normal.z + pose.x * normal.y));
     vec3 world = place.xyz + vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
-    vColor = (color.r < 0.0 ? paint * -color.r : color) * sunLight(vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c));
+    vColor = (${time ? 'color.r < -1.0 ? trim * (-1.0 - color.r) : ' : ''}color.r < 0.0 ? paint * -color.r : color) * sunLight(vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c));
+    ${time ? `if (color.g > 1.5) { bool lit = (color.g > 2.5) == (fract(uTime * ${FLASH}) > 0.5); vColor = (color.g > 2.5 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.16, 0.12)) * (lit ? 1.0 : 0.3); }` : ''}
     vToCamera = world - cameraPosition;
-    vSolid = 1.0 - smoothstep(${CARS_FADE[0]}.0, ${CARS_FADE[1]}.0, d);
+    vSolid = 1.0 - smoothstep(${(time ? CHASERS_FADE : CARS_FADE)[0]}.0, ${(time ? CHASERS_FADE : CARS_FADE)[1]}.0, d);
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   }`,
   `${FRAGMENT_HEAD} in vec3 vColor; in float vSolid; void main() { outColor = vec4(fogged(vColor, vToCamera), vSolid); }`,
-  {}, { transparent: true },
+  time ? { uTime: time } : {}, { transparent: true },
 );
+
+/** Glow of the police lights, large enough to be seen from far off. place = as for cars; side = −1 the red lamp, 1 the blue one. */
+export const glowMaterial = (time: THREE.IUniform<number>) => shader(
+  `in vec4 place; in float side; uniform float uTime; out vec2 vSpot; flat out vec4 vPaint;
+  void main() {
+    float d = distance(place.xyz, cameraPosition);
+    bool lit = (side > 0.0) == (fract(uTime * ${FLASH}) > 0.5);
+    float grown = mix(1.1, 2.1, smoothstep(40.0, 260.0, d));
+    vec4 eye = viewMatrix * vec4(place.xyz + vec3(cos(place.w) * side * 0.45, 1.85, sin(place.w) * side * 0.5) * grown, 1.0);
+    eye.xy += position.xy * max(1.3, d * 0.012);
+    // In front of its own car, whichever way that is seen.
+    eye.z += 1.5;
+    vSpot = position.xy;
+    vPaint = vec4(side > 0.0 ? vec3(0.30, 0.50, 1.0) : vec3(1.0, 0.20, 0.14), lit ? 0.85 * (1.0 - smoothstep(${CHASERS_FADE[0]}.0, ${CHASERS_FADE[1]}.0, d)) : 0.0);
+    gl_Position = projectionMatrix * eye;
+  }`,
+  `in vec2 vSpot; flat in vec4 vPaint; out vec4 outColor;
+  void main() {
+    float r = length(vSpot);
+    if (r > 1.0 || vPaint.a <= 0.0) discard;
+    outColor = vec4(mix(vPaint.rgb, vec3(1.0), 0.6 * (1.0 - smoothstep(0.1, 0.45, r))), vPaint.a * (1.0 - r) * (1.0 - 0.4 * r));
+  }`,
+  { uTime: time }, { transparent: true, depthWrite: false },
+);
+
+/** Hoop round an area to search. out_ = 0 at the foot, 1 at the top. Fades towards the camera, so it never fills the picture. */
+export const wallMaterial = (color: THREE.Vector3) => shader(
+  `${VERTEX_HEAD} in float out_; out float vOut; void main() { ${PLACE} vOut = out_; }`,
+  `${FRAGMENT_HEAD} in float vOut; uniform float uStrength; uniform vec3 uColor;
+  void main() {
+    float d = length(vToCamera), a = 0.8 * uStrength * smoothstep(60.0, 180.0, d) * (1.0 - smoothstep(1500.0, 2600.0, d));
+    outColor = vec4(uColor * (0.8 + 0.25 * vOut), a);
+  }`,
+  { uStrength: { value: 1 }, uColor: { value: color } }, { transparent: true, depthWrite: false, side: THREE.DoubleSide },
+);
+
+/** Metres a raft, and whoever sits on it, moves up and down; and how fast, in radians a second. */
+export const BOB = [0.09, 1.9] as const;
+/** How much larger rafts and the people on them are drawn from afar. */
+export const RAFT_GROW = 2.2;
 
 /**
  * Instanced people, moved entirely here. place = x, y at the feet, z, heading; mood = state from `Person`, own phase 0…1, size.
@@ -142,6 +191,14 @@ export const personMaterial = (time: THREE.IUniform<number>) => shader(
     else if (state == 2) { swing = (arm ? -1.25 : leg ? 0.95 : 0.0) * side * sin(t * 12.0); lean = 0.22; hop = 0.12 * abs(sin(t * 12.0)); }
     else if (state == 3) { hop = 0.42 * abs(sin(t * 5.0)); spread = arm ? 2.35 + 0.55 * sin(t * 9.0) : leg ? 0.22 : 0.0; }
     else if (state == 4) { spread = arm ? 0.5 : leg ? 0.12 : 0.0; swing = limb == 1 ? 1.2 + 0.35 * sin(t * 2.2) : 0.0; }
+    else if (state == 6) {
+      // Legs out ahead, one arm up and waving, the other on the raft.
+      swing = leg ? 1.45 : 0.0;
+      spread = limb == 1 ? 0.45 : arm ? 2.55 + 0.45 * sin(t * 6.0) : leg ? 0.12 : 0.0;
+      hop = -0.68 + ${BOB[0]} * sin(uTime * ${BOB[1]});
+    }
+    // Hand over hand up the ladder.
+    else if (state == 7) swing = arm ? 2.6 + 0.35 * side * sin(t * 6.0) : leg ? 0.5 - 0.45 * side * sin(t * 6.0) : 0.0;
     else { spread = arm ? 2.75 : leg ? 0.1 : 0.0; swing = 0.0; hop = 0.16 * abs(sin(t * 7.0)); }
     vec3 p = position, n = normal;
     vec3 joint = vec3(part.z, part.y, 0.0);
@@ -155,8 +212,8 @@ export const personMaterial = (time: THREE.IUniform<number>) => shader(
     bool hidden = (limb == 5 && !lying) || (limb == 6 && state != 3);
     // Drawn larger from afar, as old games did, so they can be read from 100 m up.
     float d = distance(place.xyz, cameraPosition);
-    bool help = lying || state == 3;
-    p *= hidden ? 0.0 : mood.z * mix(1.2, help ? 2.7 : 1.9, smoothstep(25.0, 130.0, d));
+    bool help = lying || state == 3 || state >= 6;
+    p *= hidden ? 0.0 : mood.z * mix(state >= 6 ? 1.0 : 1.2, state >= 6 ? ${RAFT_GROW.toFixed(1)} * 0.85 : help ? 2.7 : 1.9, smoothstep(25.0, 130.0, d));
     float c = cos(place.w), s = sin(place.w);
     vec3 world = place.xyz + vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
     vec3 tone = color.r > -0.5 ? color : color.r > -1.5 ? shirt : color.r > -2.5 ? trousers : color.r > -3.5 ? SKIN[who] : HAIR[who];

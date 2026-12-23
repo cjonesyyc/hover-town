@@ -146,6 +146,7 @@ const start = (setting: Setting, id: number, hospital: Place, site: { x: number;
     mission, people,
     opening: pick(LINES.call)(town),
     lowFuel,
+    needs: () => (mission.status === 'active' && (mission.stage === 'reach' || mission.stage === 'board') ? 1 : 0),
     // A few proud steps, then a cheer for the pilot.
     after: () => {
       if (wayOff && walk(patient, wayOff.x, wayOff.z, MEDEVAC.stroll, Person.walk)) { patient.state = Person.cheer; wayOff = null; }

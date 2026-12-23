@@ -1,4 +1,5 @@
 import { createRng, type Vec3, type World } from '../contracts/index.ts';
+import { carsTouch, type Street } from './chase.ts';
 import { clamp, wrapAngle } from './math.ts';
 import type { Jam } from './missions/call.ts';
 import { along, headingOf, roadsOf, type Lane, type Path, type Spot, type Turn } from './roads.ts';
@@ -7,6 +8,9 @@ import { DT, JAM, MAGPIE, ROAD, TRAFFIC } from './tuning.ts';
 
 /** Something cars stop for. `y` is its lowest point; `low` is how far above the road it still matters. */
 export interface Obstacle extends Vec3 { r: number; low: number }
+export const RUSH_STEP = 3;
+/** Somebody in a hurry: where, how fast, and the points passed next, RUSH_STEP metres apart. Others wait at junctions until they are through. */
+export interface Rusher { x: number; y: number; z: number; heading: number; v: number; way: readonly number[] }
 /** Where the player is, how fast they fly, and whether they have just been moved: then nobody sees cars appear. */
 export interface Viewer { pos: Vec3; vel: Vec3; jumped: boolean }
 
@@ -23,6 +27,8 @@ interface Car {
   y: number;
   z: number;
   heading: number;
+  /** Metres it has pulled over to the kerb. */
+  aside: number;
   /** Metres it is raised onto a bridge that overlaps its own road. */
   lift: number;
   /** The curve it came through, while s < 0. */
@@ -97,6 +103,7 @@ export const createTraffic = (world: World, seed: number) => {
   const cellOf = (x: number, z: number) => Math.floor(z / 40) * 10000 + Math.floor(x / 40);
   let wanted = 0, untilCount = 0, ticks = 0;
   let obstacles: readonly Obstacle[] = [];
+  let rushers: readonly Rusher[] = [];
   /** Jams with the most cars they ever held and whether their cars have been put on the road. */
   let knots: { jam: Jam; most: number; filled: boolean }[] = [];
 
@@ -126,9 +133,15 @@ export const createTraffic = (world: World, seed: number) => {
     if (car.holding) inside.drop(car.holding.junction, car);
     car.holding = null;
   };
+  /** Is somebody in a hurry about to cross this way? */
+  const inARush = ({ path }: Turn): boolean => rushers.some(({ x, z, way }) => {
+    if (Math.hypot(path.x[0]! - x, path.z[0]! - z) > 110) return false;
+    for (let i = 0; i < way.length; i += 2) for (let j = 0; j < path.x.length; j += 2) if ((path.x[j]! - way[i]!) ** 2 + (path.z[j]! - way[i + 1]!) ** 2 < 12) return true;
+    return false;
+  });
   const mayEnter = (car: Car, turn: Turn): boolean => {
     car.room = hasRoom(turn.lane);
-    if (!car.room) return false;
+    if (!car.room || inARush(turn)) return false;
     for (const o of inside.of(turn.junction)) if (o !== car && o.holding!.from !== turn.from && cross(o.holding!.path, turn.path)) return false;
     for (const o of waiting.of(turn.junction)) {
       if (o.wait > TRAFFIC.patience && o.wait > car.wait && o.room && o.next && o.next.from !== turn.from && cross(o.next.path, turn.path)) return false;
@@ -170,6 +183,28 @@ export const createTraffic = (world: World, seed: number) => {
         // Already beside it and leaving.
         if (d === 0 && (o.x - p.x) * p.ux + (o.z - p.z) * p.uz < 0) break;
         nearest = d;
+      }
+    }
+    // Somebody in a hurry who comes across the way at about the same moment.
+    for (const { x, y, z, heading, v, way } of rushers) {
+      if (Math.hypot(x - car.x, z - car.z) > 90) continue;
+      // One that is in the way right now. Out of a scrape it may drive, but not further in.
+      const scraped = carsTouch(car.x, car.z, car.heading, x, z, heading, -0.1), far = Math.hypot(x - car.x, z - car.z);
+      if (Math.abs(y - car.y) < 2.5) for (let d = 1; d <= 26 && d < nearest; d += 1) {
+        const p = ahead(car, d);
+        if (!p || (scraped && Math.hypot(x - p.x, z - p.z) > far)) break;
+        if (carsTouch(p.x, p.z, headingOf(p.ux, p.uz), x, z, heading, -0.1)) { nearest = Math.max(0, d - 1) + TRAFFIC.length / 2 + 1; break; }
+      }
+      for (let d = 0; d <= 24 && d < nearest; d += 2) {
+        const p = ahead(car, d);
+        if (!p) break;
+        for (let i = 2; i < way.length; i += 2) {
+          const dx = way[i]! - p.x, dz = way[i + 1]! - p.z;
+          if (dx * dx + dz * dz > 6 || Math.abs(d / Math.max(car.v, 3) - (i / 2) * RUSH_STEP / Math.max(v, 3)) > 1) continue;
+          if (Math.abs((way[i]! - way[i - 2]!) * p.uz - (way[i + 1]! - way[i - 1]!) * p.ux) < RUSH_STEP * 0.5) continue;
+          nearest = Math.max(d, TRAFFIC.length / 2 + 1.1);
+          break;
+        }
       }
     }
     return nearest;
@@ -289,7 +324,12 @@ export const createTraffic = (world: World, seed: number) => {
     car.still = car.v < 0.1 ? car.still + DT : 0;
     const moved = car.v * DT;
     car.crossing.d -= moved;
+    const near = moved > 0 ? rushers.filter((r) => Math.abs(r.x - car.x) < 8 && Math.abs(r.z - car.z) < 8 && Math.abs(r.y - car.y) < 2.5) : [];
+    const { x, z, heading, s, y, lift } = car;
     steer(car, moved);
+    // Whatever else goes wrong, never into or further into somebody in a hurry.
+    if (near.some((r) => carsTouch(car.x, car.z, car.heading, r.x, r.z, r.heading)
+      && (!carsTouch(x, z, heading, r.x, r.z, r.heading) || Math.hypot(r.x - car.x, r.z - car.z) < Math.hypot(r.x - x, r.z - z)))) Object.assign(car, { x, z, heading, s, y, lift, v: 0 });
     if (car.s >= length) {
       if (next && car.holding === next) {
         onLane.drop(lane.id, car);
@@ -313,7 +353,10 @@ export const createTraffic = (world: World, seed: number) => {
   const steer = (car: Car, moved: number) => {
     if (moved > 0) {
       const aim = ahead(car, TRAFFIC.aim + car.v * TRAFFIC.aimTime) ?? ahead(car, car.lane.path.length - car.s)!;
-      const dx = aim.x - car.x, dz = aim.z - car.z, far = Math.hypot(dx, dz);
+      // Over to the kerb for somebody in a hurry.
+      const aside = car.s > 0 && rushers.some((r) => Math.hypot(r.x - car.x, r.z - car.z) < TRAFFIC.asideNear) ? TRAFFIC.aside : 0;
+      car.aside += clamp(aside - car.aside, -0.15 * moved, 0.15 * moved);
+      const dx = aim.x - aim.uz * car.aside - car.x, dz = aim.z + aim.ux * car.aside - car.z, far = Math.hypot(dx, dz);
       const off = Math.atan2(Math.sin(headingOf(dx, dz) - car.heading), Math.cos(headingOf(dx, dz) - car.heading));
       const bend = Math.abs(off) > Math.PI / 2 ? Math.sign(off) * Infinity : (2 * Math.sin(off)) / Math.max(far, 1);
       car.heading = wrapAngle(car.heading + clamp(bend, -1 / TRAFFIC.circle, 1 / TRAFFIC.circle) * moved);
@@ -333,12 +376,12 @@ export const createTraffic = (world: World, seed: number) => {
   /** Puts a car on a lane if there is space, both for it and in the snapshot. */
   const place = (lane: Lane, s: number, keen: number, v: number): Car | null => {
     const at = along(lane.path, s), list = onLane.of(lane.id);
-    if (cars.some((o) => !o.gone && Math.hypot(o.x - at.x, o.z - at.z) < SPACE)) return null;
+    if (cars.some((o) => !o.gone && Math.hypot(o.x - at.x, o.z - at.z) < SPACE) || rushers.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < SPACE * 2)) return null;
     const slot = slots.take(at.x, at.z);
     if (slot < 0) return null;
     const car: Car = {
       slot, lane, s, v, keen, x: at.x, y: 0, z: at.z,
-      heading: headingOf(at.ux, at.uz), lift: roads.cover(lane.path, s), pushy: 0, crossing: { d: Infinity, v: 0 },
+      heading: headingOf(at.ux, at.uz), aside: 0, lift: roads.cover(lane.path, s), pushy: 0, crossing: { d: Infinity, v: 0 },
       via: null, next: null, holding: null, wait: 0, sinceTry: 0, still: 0, room: true, prior: null, gone: false, stuck: null, freed: null,
     };
     car.y = roads.heightAt(at) + car.lift;
@@ -428,8 +471,9 @@ export const createTraffic = (world: World, seed: number) => {
     place(lane, s, keen, Math.min(lane.limit * keen, slowing(0, lane.stop - s)));
   };
 
-  const step = (viewer: Viewer, blocks: readonly Obstacle[], jams: readonly Jam[] = []): Float32Array => {
+  const step = (viewer: Viewer, blocks: readonly Obstacle[], jams: readonly Jam[] = [], rush: readonly Rusher[] = []): Float32Array => {
     obstacles = blocks;
+    rushers = rush;
     const { pos, jumped } = viewer;
     ticks++;
     grid.clear();
@@ -457,5 +501,10 @@ export const createTraffic = (world: World, seed: number) => {
   };
   /** Cars that have stood for a few seconds near a point. */
   const waitingNear = (x: number, z: number, r: number) => cars.reduce((n, c) => (c.still > 3 && Math.hypot(c.x - x, c.z - z) < r ? n + 1 : n), 0);
-  return { step, waitingNear };
+  /** For drivers in a hurry, who have to foresee what the others do. */
+  const street: Street = {
+    get cars() { return cars; },
+    later: (seen, t) => { const car = seen as Car, p = car.v > 0.1 ? ahead(car, car.v * t) : null; return p ? { x: p.x - p.uz * car.aside, z: p.z + p.ux * car.aside, heading: headingOf(p.ux, p.uz) } : car; },
+  };
+  return { step, waitingNear, street };
 };

@@ -20,7 +20,7 @@ const search = (kind: typeof fire, seed: number) => {
     const heli = { pos: { ...from.pos }, fuel: 1 } as unknown as Heli;
     for (let i = 0; i < 3000; i++) {
       tries++;
-      const c = kind.offer({ world, roads: roadsOf(world), rng, findPrisms, base, heli, earlier: 1, reputation, burning: new Set() }, 1);
+      const c = kind.offer({ world, roads: roadsOf(world), rng, findPrisms, base, heli, earlier: 1, reputation, seats: 2, burning: new Set() }, 1);
       if (c) { found.push(c); break; }
     }
   }

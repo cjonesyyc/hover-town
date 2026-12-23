@@ -1,6 +1,6 @@
 import type { Input, Vec3 } from '../contracts/index.ts';
 import { axis, clamp, follow, mix, wrapAngle } from './math.ts';
-import { BUCKET, FLIGHT, BODY, GROUND, HEIGHT, HOVER, ROTOR, WIND, type HeliModel } from './tuning.ts';
+import { BUCKET, FLIGHT, BODY, GROUND, HEIGHT, HOVER, RESCUE, ROTOR, WIND, type HeliModel } from './tuning.ts';
 
 /** Everything the flight model remembers between steps. Changed in place by `stepFlight`. */
 export interface FlightState {
@@ -35,8 +35,12 @@ export interface Surroundings {
   wind: Vec3;
   /** Natural ground, used to climb over hills ahead. */
   terrainAt(x: number, z: number): number;
-  /** Set over water with the bucket out: skid clearance at which descending stops, so the bucket can fill. */
+  /** Set over water with the bucket or the ladder out: skid clearance at which descending stops, so the bucket can fill and the skids stay dry. */
   dip?: number;
+  /** That holds at any speed. Otherwise a fast pass gets no help. */
+  dry?: boolean;
+  /** Set close above a drifting raft: hands off, the hover drifts along with it, m/s, and is drawn towards it. */
+  carry?: { x: number; z: number; vel: { x: number; z: number } };
   /** The bridge surface at a point if it is no higher than `limit`, else −Infinity. Leave out when not above a bridge. */
   deckAt?(x: number, z: number, limit: number): number;
 }
@@ -79,6 +83,16 @@ const hillClimb = (s: FlightState, around: Surroundings): number => {
   return Math.min(needed, HEIGHT.hillClimb);
 };
 
+/** Slowest climb that clears a river bank ahead with Shift held. Where it is flat there is nothing to clear. */
+const bankClimb = (s: FlightState, around: Surroundings): number => {
+  let needed = -Infinity;
+  for (let t = HEIGHT.hillLookStep; t <= BUCKET.bankLook; t += HEIGHT.hillLookStep) {
+    const ground = around.terrainAt(s.pos.x + s.vel.x * t, s.pos.z + s.vel.z * t);
+    if (ground > around.below + BUCKET.bankRise) needed = Math.max(needed, (ground + GROUND.skids + BUCKET.bankClear - s.pos.y) / t);
+  }
+  return Math.min(needed, HEIGHT.hillClimb);
+};
+
 /** Chooses the vertical speed: pilot first, then hills, then the held height. */
 const climbWanted = (s: FlightState, lift: number, stick: number, around: Surroundings, model: HeliModel): { speed: number; hill: boolean } => {
   const above = s.pos.y - GROUND.skids - around.below;
@@ -88,8 +102,8 @@ const climbWanted = (s: FlightState, lift: number, stick: number, around: Surrou
     const cushion = mix(mix(HEIGHT.cushionSink, HEIGHT.cushionSinkFast, rush), 1, clamp(above / HEIGHT.cushion, 0, 1));
     speed = lift * model.descendSpeed * cushion;
     if (around.dip !== undefined) {
-      const wild = clamp((Math.hypot(s.vel.x, s.vel.z) - BUCKET.dipCalm) / (BUCKET.dipWild - BUCKET.dipCalm), 0, 1);
-      speed = mix(Math.max(speed, Math.min(1, (around.dip - above) * BUCKET.dipEase)), speed, wild);
+      const wild = around.dry ? 0 : clamp((Math.hypot(s.vel.x, s.vel.z) - BUCKET.dipCalm) / (BUCKET.dipWild - BUCKET.dipCalm), 0, 1);
+      speed = mix(Math.max(speed, Math.min(1, (around.dip - above) * BUCKET.dipEase), bankClimb(s, around)), speed, wild);
     }
     s.clearance = clamp(above + Math.min(0, s.vel.y) * HEIGHT.settleTime, 0, HEIGHT.hillClearance);
     s.holdY = null;
@@ -162,14 +176,21 @@ const stepInAir = (s: FlightState, input: Input, around: Surroundings, model: He
   let right = vx * cos + vz * sin;
   let wantForward = ahead * (ahead > 0 ? model.topSpeed : model.reverseSpeed);
   let wantRight = side * model.strafeSpeed;
+  const { carry } = around, along = carry ? carry.vel.x * sin - carry.vel.z * cos : 0, across = carry ? carry.vel.x * cos + carry.vel.z * sin : 0;
   if (stick > 0) s.spot = null;
-  else if (!s.spot && Math.hypot(forward, right) < HOVER.lockBelow) s.spot = { x: s.pos.x, z: s.pos.z };
+  else if (!s.spot && Math.hypot(forward - along, right - across) < HOVER.lockBelow) s.spot = { x: s.pos.x, z: s.pos.z };
   if (s.spot) {
+    if (carry) {
+      const x = carry.x - s.spot.x, z = carry.z - s.spot.z, draw = Math.min(1, RESCUE.pull / Math.max(1e-6, Math.hypot(x, z)));
+      s.spot.x += (carry.vel.x + x * draw) * dt;
+      s.spot.z += (carry.vel.z + z * draw) * dt;
+    }
     const dx = s.spot.x - s.pos.x, dz = s.spot.z - s.pos.z;
     const back = Math.min(HOVER.ease, HOVER.speed / Math.max(1e-6, Math.hypot(dx, dz)));
     wantForward = (dx * sin - dz * cos) * back;
     wantRight = (dx * cos + dz * sin) * back;
   }
+  if (carry) { wantForward += along; wantRight += across; }
   const lag = FLIGHT.pushLag * load;
   s.push.forward = follow(s.push.forward, pushFor(forward, wantForward) / load, lag, dt);
   s.push.side = follow(s.push.side, pushFor(right, wantRight) / load, lag, dt);

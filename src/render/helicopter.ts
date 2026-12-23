@@ -137,13 +137,13 @@ export const createHelicopter = () => {
     },
     /**
      * From the cockpit only the blur of the rotor overhead is drawn. From above the cabin is half see-through,
-     * so the skids and the ground under them show; through the floor only the skids are left.
+     * so the skids and the ground under them show; through the floor only the skids are left. `glass`: from outside, while what the pilot must watch is behind the helicopter.
      */
-    setLook: (from: 'outside' | 'cockpit' | 'above' | 'floor') => {
+    setLook: (from: 'outside' | 'cockpit' | 'above' | 'floor' | 'glass') => {
       now.body.visible = from !== 'cockpit';
-      now.tail.visible = now.rotor.visible = from === 'outside' || from === 'above';
+      now.tail.visible = now.rotor.visible = from !== 'cockpit' && from !== 'floor';
       now.discs.visible = from !== 'floor';
-      material.uniforms.uClear!.value = from === 'above' ? 0.5 : from === 'floor' ? 1 : 0;
+      material.uniforms.uClear!.value = from === 'above' || from === 'glass' ? 0.5 : from === 'floor' ? 1 : 0;
     },
     animate: (effort: number, wrecked: boolean, dt: number) => {
       spin = (spin + dt * (wrecked ? 0 : 8 + effort * 26)) % (2 * Math.PI);

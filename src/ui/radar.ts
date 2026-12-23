@@ -1,4 +1,5 @@
 import { Surface, type Mission, type Snapshot, type World } from '../contracts/index.ts';
+import { isSearch } from './call.ts';
 import type { DrawText } from './font.ts';
 
 /** Metres per map pixel. */
@@ -78,7 +79,7 @@ export const drawRadar = (
   /** Zoomed in, the landing circle is drawn to scale instead of a letter on top of it. */
   const close = cell < 8;
   const beyond = (m: Mission) => { const dx = m.target.x - centre.x, dz = m.target.z - centre.z; return Math.max(Math.abs(dx * cos + dz * sin) / w, Math.abs(dz * cos - dx * sin) / h) * 2 > cell + m.radius / w; };
-  const target = (m: Mission) => {
+  const target = (m: Mission, radius = m.radius, search = false) => {
     const dx = (m.target.x - centre.x) / cell, dz = (m.target.z - centre.z) / cell;
     const mx = snapTo(cx + dx * cos + dz * sin), my = snapTo(cy - dx * sin + dz * cos);
     ctx.save();
@@ -87,10 +88,12 @@ export const drawRadar = (
     ctx.clip();
     ctx.strokeStyle = m.id === chosen ? '#ff9a3c' : '#c9b48a';
     ctx.beginPath();
-    ctx.arc(mx + 0.5, my + 0.5, m.radius / cell, 0, 2 * Math.PI);
-    ctx.stroke();
+    ctx.arc(mx + 0.5, my + 0.5, radius / cell, 0, 2 * Math.PI);
+    if (search) { ctx.fillStyle = 'rgba(255,154,60,0.22)'; ctx.fill(); }
+    if (radius > 0) ctx.stroke();
     ctx.fillStyle = blink && m.id === chosen ? '#ff9a3c' : '#ffffff';
-    ctx.fillRect(mx - 1, my - 1, 3, 3);
+    if (search) text('?', mx - 2, my - 3, '#ffe2c0');
+    else ctx.fillRect(mx - 1, my - 1, 3, 3);
     ctx.restore();
   };
   const onTarget = (px: number, pz: number) => close && snap.missions.some((m) => m.status === 'active' && Math.hypot(m.target.x - px, m.target.z - pz) < 40);
@@ -98,15 +101,27 @@ export const drawRadar = (
   // On the rim the water and the fire may share a spot, so they take turns on top.
   const pool = () => { if (water) mark(water.x, water.z, 'W', blink ? '#74c8ee' : '#dff4ff', blink); };
   if (!blink) pool();
+  // An area to search is drawn to scale at any zoom, under the letters; its middle is only the middle.
+  const plainly = (m: Mission) => m.status === 'active' && !isSearch(m);
+  for (const m of snap.missions) if (m.status === 'active' && isSearch(m)) { if (beyond(m)) mark(m.target.x, m.target.z, '?', m.id === chosen ? '#ff9a3c' : '#c9b48a'); else target(m, m.radius, true); }
   // Zoomed in on something else, a call out of reach still shows on the rim.
-  if (close) for (const m of snap.missions) if (m.status === 'active' && beyond(m)) mark(m.target.x, m.target.z, '!', m.id === chosen ? '#ff9a3c' : '#c9b48a');
+  if (close) for (const m of snap.missions) if (plainly(m) && beyond(m)) mark(m.target.x, m.target.z, '!', m.id === chosen ? '#ff9a3c' : '#c9b48a');
   // The target blinks between two looks, so it never vanishes.
   if (!close) {
-    for (const m of snap.missions) if (m.status === 'active' && m.id !== chosen) mark(m.target.x, m.target.z, '!', '#c9b48a');
-    for (const m of snap.missions) if (m.status === 'active' && m.id === chosen) mark(m.target.x, m.target.z, '!', blink || water ? '#ff9a3c' : '#fff2d0', blink && !water);
+    for (const m of snap.missions) if (plainly(m) && m.id !== chosen) mark(m.target.x, m.target.z, '!', '#c9b48a');
+    for (const m of snap.missions) if (plainly(m) && m.id === chosen) mark(m.target.x, m.target.z, '!', blink || water ? '#ff9a3c' : '#fff2d0', blink && !water);
   }
 
   if (blink) pool();
+  // Only while the car is in sight: a police car could give away where it hides.
+  if (snap.missions.some((m) => m.status === 'active' && m.type === 'pursuit' && m.stage === 'work')) for (const c of snap.chasers) if (c.kind === 'police') {
+    const dx = (c.pos.x - centre.x) / cell, dz = (c.pos.z - centre.z) / cell, px = snapTo(cx + dx * cos + dz * sin), py = snapTo(cy - dx * sin + dz * cos);
+    if (px < x + 2 || px > x + w - 3 || py < y + 2 || py > y + h - 3) continue;
+    ctx.fillStyle = '#14181c';
+    ctx.fillRect(px - 2, py - 2, 5, 5);
+    ctx.fillStyle = blink ? '#ff4a3c' : '#5c8cff';
+    ctx.fillRect(px - 1, py - 1, 3, 3);
+  }
 
   // Helicopter arrow, then the target over it when they are this close.
   const ax = (pos.x - centre.x) / cell, az = (pos.z - centre.z) / cell;
@@ -118,5 +133,5 @@ export const drawRadar = (
   ctx.fillStyle = '#9ff0a8';
   ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(3, 4); ctx.lineTo(-3, 4); ctx.fill();
   ctx.restore();
-  if (close) for (const m of snap.missions) if (m.status === 'active') target(m);
+  if (close) for (const m of snap.missions) if (plainly(m)) target(m, m.type === 'pursuit' ? 0 : m.radius);
 };

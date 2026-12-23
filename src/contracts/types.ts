@@ -168,6 +168,8 @@ export interface Heli {
   bucket: boolean;
   /** Water is falling from the bucket right now. */
   pouring: boolean;
+  /** The rescue ladder hangs out, LADDER_BELOW metres under `pos`. The sim lowers it near a raft. It is not solid. */
+  ladder: boolean;
   /** The megaphone is on right now. */
   shouting: boolean;
   passengers: number;
@@ -177,19 +179,31 @@ export interface Heli {
   model: ModelId;
 }
 export const BUCKET_BELOW = 7;
+export const LADDER_BELOW = 6;
+/** A raft adrift. Its people are in `Snapshot.people`, sitting. */
+export interface Raft { id: number; pos: Vec3; heading: number }
+/** Cars with a part in a pursuit, not in `Snapshot.cars`. Same `id`, moved more than JUMP = do not blend. */
+export interface Chaser { id: number; kind: 'getaway' | 'police'; body: 'car' | 'van' | 'pickup'; color: 'red' | 'yellow' | 'blue' | 'green' | 'white' | 'black'; pos: Vec3; heading: number }
 /**
  * What the pilot must do now. Medevac: `reach` the patient, `board` while they climb in, `deliver` to the
  * hospital, `unload` there. Fire and jam use `reach` and `work`.
+ * Rescue uses the medevac stages: `reach` the raft, `board` in a hover while they climb the ladder, `deliver` to the bank,
+ * `unload` there. Pursuit: `reach` = search the circle, `work` = in sight, follow it; back to `reach` when it is lost, keeping `progress`.
  */
 export type MissionStage = 'reach' | 'board' | 'deliver' | 'unload' | 'work';
 export interface Mission {
   id: number;
-  type: 'medevac' | 'fire' | 'jam';
+  type: 'medevac' | 'fire' | 'jam' | 'rescue' | 'pursuit';
   stage: MissionStage;
-  /** Where to go in this stage: the patient, then the hospital pad; the burning roof; the middle of the jam. On the ground, deck or roof there. */
+  /** Where to go in this stage: the patient, then the hospital pad; the burning roof; the middle of the jam. On the ground, deck or roof there.
+   * Rescue: the drifting raft (it moves every step), then a landing place on the bank. Pursuit: the middle of the area to
+   * search, the car itself while it is in sight, then the place it was last seen.
+   */
   target: Vec3;
   /** Metres. Landing (or working) this close to `target` counts. */
   radius: number;
+  /** Pursuit only: what to look for, in plain words under 20 characters, such as "red van". */
+  clue?: string;
   /** Plain name of where `target` is, for the panel: a community or a hospital. */
   place: string;
   /** Seconds until the call is lost. For medevac this is the patient's health: rough flying makes it drop faster. For a fire it runs slower than real time while the heat is low. */
@@ -208,8 +222,12 @@ export type GameEvent =
   | { t: 'dispatch' | 'update' | 'missionEnd'; mission: number; text: string }
   /** `crash` marks the impact. `respawn` marks the jump back to base after a crash or tow: cut, do not blend. */
   | { t: 'crash' | 'bump' | 'tow' | 'respawn' | 'hardLanding' | 'splash' | 'scoop' | 'board' | 'unboard'; at: Vec3 }
+  /** Somebody fell off the ladder, or a raft tipped: a splash that is not the helicopter's. `splash` is only ever the helicopter. */
+  | { t: 'overboard'; at: Vec3 }
   /** `ignite`: a building catches fire. `drench`: water hits a fire. `quench`: that fire is out. `burnt`: it was lost. */
   | { t: 'ignite' | 'drench' | 'quench' | 'burnt'; at: Vec3 }
+  /** `spotted` / `lostSight`: the getaway car came into or went out of sight. `caught`: police stopped it. */
+  | { t: 'spotted' | 'lostSight' | 'caught'; at: Vec3 }
   /** The answer to an order. `amount` is what was paid, in dollars. */
   | { t: 'order'; ok: boolean; amount: number; text: string }
   /** Money taken without asking: a crash or a tow. */
@@ -224,6 +242,10 @@ export const Person = {
   /** Lying hurt on the ground. */
   hurt: 4,
   cheer: 5,
+  /** Sitting on a raft. */
+  sit: 6,
+  /** On the ladder, on the way up. */
+  climb: 7,
 } as const;
 export type PersonState = (typeof Person)[keyof typeof Person];
 export const CAR_STRIDE = 4;
@@ -251,6 +273,8 @@ export interface Snapshot {
   /** x,y,z,state per person (PERSON_STRIDE), with y at their feet and state from `Person`. Same slot rules as cars; empty is NaN. */
   people: Float32Array;
   /** Burning buildings. `at` is the middle of the flames on the roof, `radius` their reach in metres, `heat` 0…1. */
+  rafts: readonly Raft[];
+  chasers: readonly Chaser[];
   fires: readonly { building: number; at: Vec3; radius: number; heat: number }[];
   events: readonly GameEvent[];
 }

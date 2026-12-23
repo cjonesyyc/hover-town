@@ -70,17 +70,20 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 
 **Gate – you play it.** Do you want "one more call"? Passed 2026-12-22: "It felt good. Maybe a little repetitive."
 
-- Later (gameplay): holding Shift while drifting into a sloping river bank can still crash (part of the slope counts as water)
+- Later (gameplay): holding Shift during a long sideways slide into a river bank can still crash; softened near a waiting raft and with rescued people aboard (M5)
 - Later (balance, G8): fires pay 2 to 3.5 times as much per minute as the other calls; above about 50 damage a crash is cheaper than repairs
 
 ## M5 – Two new missions (user request after M4: calls get a little repetitive)
-- [ ] **F7** (main) Contracts for `rescue` and `pursuit`: people on a drifting raft, boarding in a hover, a moving target, the marked car and the police cars
-- [ ] **G10** River rescue: rafts drift along the Bow; hover low while people climb aboard. *Check:* scripted pilots win and lose one on the real river
-- [ ] **G11** Getaway car: find it in traffic and keep it in sight until police catch up. *Check:* scripted pilots win and lose one; no gridlock and no cars through buildings
-- [ ] **R12** Rafts, the climb aboard, getaway and police cars (no real police brand), cards and markers for both; a message saying what new reputation stars unlock
-- [ ] **V5** Win and lose both with real keys; the other three missions still work
+- [x] **F7** (main) Contracts for `rescue` and `pursuit`: people on a drifting raft, boarding in a hover, a moving target, the marked car and the police cars
+- [x] **G10** River rescue: rafts drift along the Bow; hover low while people climb aboard. *Check:* scripted pilots win and lose one on the real river
+- [x] **G11** Getaway car: find it in traffic and keep it in sight until police catch up. *Check:* scripted pilots win and lose one; no gridlock and no cars through buildings
+- [x] **R12** Rafts, the climb aboard, getaway and police cars (no real police brand), cards and markers for both; a message saying what new reputation stars unlock
+- [x] **V5** Win and lose both with real keys; the other three missions still work
 
 **Gate – you play it.** Do the calls still feel repetitive?
+
+- Later (gameplay): the getaway car is rarely noticed from above about 170 m, yet the lost-sight line can say "Go higher"; "Raft tipped!" waits behind older radio lines
+- Later (renderer): the "raft is under the bridge" advice misses bridges higher than the helicopter
 
 ## M6 – Release
 - [ ] **R8** Synthesized sound. Build right after M5 is committed, ahead of the rest of M6 (user request, 2026-12-22); include the two new missions

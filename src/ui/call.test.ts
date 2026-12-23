@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, Mission } from '../contracts/index.ts';
-import { advice, callInWords, clock, compass, createPicker, orders, showDistance, waterFirst, whichCall, type Situation } from './call.ts';
+import { advice, callInWords, clock, compass, createPicker, orders, showDistance, underBridge, waterFirst, whichCall, type Situation } from './call.ts';
 import { HALF_H, HALF_W, isBehind, placePointer, type Bearing, type Place } from './pointer.ts';
 import { createRadio, wrap } from './radio.ts';
 
@@ -72,9 +72,73 @@ describe('call in words', () => {
   });
 });
 
+describe('rescue and chase in words', () => {
+  const raft: Mission = { ...call, type: 'rescue', radius: 8, target: { x: 0, y: 0, z: -20 } }, low = { x: 0, y: 14, z: 0 };
+  const car: Mission = { ...call, type: 'pursuit', radius: 300, clue: 'red van' };
+  it('leads to the raft, then down to it, and counts who is aboard', () => {
+    expect(advice({ ...raft, target: call.target }, now)[0]).toBe('FLY TO THE RAFT');
+    expect(advice(raft, { ...now, pos: low, heading: 0 })).toEqual(['HOVER LOW, RIGHT ABOVE THE RAFT', 'RAFT IS 20 M AHEAD']);
+    expect([Math.PI / 2, Math.PI, 4.71].map((heading) => advice(raft, { ...now, pos: low, heading })[1])).toEqual(['RAFT IS 20 M TO THE LEFT', 'RAFT IS 20 M BEHIND YOU', 'RAFT IS 20 M TO THE RIGHT']);
+    expect(advice({ ...raft, target: here }, { ...now, gap: 5 })[0]).toMatch(/GO DOWN/);
+    expect(advice({ ...raft, target: here }, { ...now, gap: 5, blind: true })[1]).toMatch(/HOLD V TO LOOK DOWN/);
+    expect(advice({ ...raft, stage: 'board' }, { ...now, climbing: true, aboard: 1, waiting: 2 })[1]).toBe('1 ABOARD, 2 STILL TO COME');
+    expect(advice({ ...raft, stage: 'deliver' }, { ...now, pos: low })[0]).toBe('LAND IN THE CIRCLE ON THE BANK');
+  });
+  it('says how to get back to the raft while boarding, when nobody is on the ladder', () => {
+    const board: Mission = { ...raft, stage: 'board', target: here }, back = { ...now, aboard: 1, waiting: 2 };
+    expect(advice(board, { ...back, climbing: true, gap: 5 })[0]).toBe('HOLD STILL! THEY ARE CLIMBING UP');
+    expect(advice(board, { ...back, gap: 5 })).toEqual(advice({ ...board, stage: 'reach' }, { ...back, gap: 5 }));
+    expect(advice(board, { ...back, gap: 5 })[0]).toMatch(/^GO DOWN/);
+    expect(advice({ ...board, target: raft.target }, { ...back, pos: low, heading: 0, gap: 2 })).toEqual(['HOVER LOW, RIGHT ABOVE THE RAFT', 'RAFT IS 20 M AHEAD']);
+    expect(advice(board, { ...back, gap: 0 })).toEqual(['HOLD STILL, RIGHT ABOVE THE RAFT', '1 ABOARD, 2 STILL TO COME']);
+  });
+  it('waits for a raft that is under a bridge', () => {
+    const deck = [{ a: { x: -50, y: 12, z: 0 }, b: { x: 50, y: 12, z: 0 }, width: 20 }], water = { x: 5, y: 0, z: 6 };
+    expect(underBridge(deck, water, here)).toBe(true);
+    expect(underBridge(deck, water, { ...here, y: 8 })).toBe(false);
+    expect(underBridge(deck, { ...water, z: 13 }, here)).toBe(false);
+    expect(underBridge(deck, { ...water, x: 53 }, here)).toBe(false);
+    for (const stage of ['reach', 'board'] as const) expect(advice({ ...raft, stage, target: here }, { ...now, covered: true, gap: 40 })).toEqual(['THE RAFT IS UNDER THE BRIDGE', 'WAIT FOR IT TO COME OUT']);
+    expect(advice({ ...raft, target: call.target }, { ...now, covered: true })[0]).toBe('FLY TO THE RAFT');
+  });
+  it('tells a pilot in the cockpit to look down for a car close below', () => {
+    const below: Mission = { ...car, stage: 'work', progress: 0.6, target: { x: 0, y: 0, z: -20 } };
+    expect(advice(below, { ...now, blind: true })[1]).toBe('POLICE COMING: 60%. V LOOKS DOWN');
+    expect(advice(below, now)[1]).toBe('POLICE ARE ON THEIR WAY: 60%');
+    expect(advice({ ...below, target: { x: 0, y: 0, z: -200 } }, { ...now, blind: true })[1]).toBe('POLICE ARE ON THEIR WAY: 60%');
+  });
+  it('says what car to look for, and never where it is until it is seen', () => {
+    expect(callInWords(car, now)).toMatch(/^LOOK FOR A RED VAN\. FLY TO THE BIG CIRCLE.*CIRCLE 200 M\./);
+    expect(callInWords({ ...car, target: { x: 90, y: 0, z: 0 } }, now)).toMatch(/IN THIS CIRCLE\. WHITE STRIPE\. .*IN THE CIRCLE\./);
+    expect(callInWords({ ...car, target: { x: 90, y: 0, z: 0 } }, now)).not.toMatch(/ \d+ M/);
+    expect(advice({ ...car, clue: 'yellow car', target: here }, now)[1]).toMatch(/BLACK STRIPE/);
+    expect(advice({ ...car, stage: 'work', progress: 0.6 }, now)).toEqual(['KEEP THE RED VAN IN SIGHT', 'POLICE ARE ON THEIR WAY: 60%']);
+    expect(advice(car, { ...now, lost: true })).toEqual(['FIND THE RED VAN AGAIN', expect.stringMatching(/^LOST IT!/)]);
+  });
+  it('remembers that a car had been found', () => {
+    const picker = createPicker();
+    picker.current([car]);
+    expect(picker.lost(car)).toBe(false);
+    picker.current([{ ...car, stage: 'work' }]);
+    expect([picker.lost({ ...car, stage: 'work' }), picker.lost(car), picker.lost({ ...car, id: 2 }), picker.lost({ ...car, id: 2, progress: 0.1 })]).toEqual([false, true, false, true]);
+  });
+  it('fits the card, whatever the clue', () => {
+    for (const m of [raft, { ...car, clue: 'yellow pickup truck' }]) for (const stage of ['reach', 'board', 'deliver', 'unload', 'work'] as const) for (const target of [here, { x: 20, y: 0, z: 0 }, call.target]) for (const progress of [0, 1]) for (const blind of [true, false]) for (const gap of [0, 9]) {
+      const [todo, how] = advice({ ...m, stage, target, progress }, { ...now, blind, gap, aboard: 4, waiting: 4 });
+      expect(todo.length, todo).toBeLessThan(36);
+      expect(how.length, how).toBeLessThan(42);
+    }
+  });
+});
+
 describe('radio', () => {
   const say = (text: string): GameEvent => ({ t: 'update', mission: 1, text });
   const bump: GameEvent = { t: 'bump', at: here };
+  it('leaves somebody falling off the ladder to the mission', () => {
+    const radio = createRadio();
+    radio.hear([{ t: 'overboard', at: here }], 1, 40, 2);
+    expect(radio.at(1)).toBeNull();
+  });
   it('shows every dispatcher line in full, in order and long enough, whatever else happens', () => {
     const radio = createRadio();
     const said = ['Bridgeland: he raced a goose. Goose won.', 'Close! They cannot hobble that far.', 'Coming! Keep it on the ground, please.', 'Delivered! He wants to fly again tomorrow.'];

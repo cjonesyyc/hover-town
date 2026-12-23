@@ -6,6 +6,7 @@ import { BUCKET_BELOW } from '../../src/contracts/index.ts';
 import { base, fly, game, go, landAt, launch, panel, runCases, sayer, serveApp, snap, waitFor, world } from './keys.ts';
 import { root } from './harness.ts';
 import type { Page } from '@playwright/test';
+import { Keys, raftTracker, state, travel, chaseTo, type Ctl, type State } from './newkit.ts';
 
 const SIZES = [[1512, 860], [1728, 1000], [1280, 720], [800, 600], [700, 900]] as const;
 const WATER = { x: 2079, z: -60 };
@@ -164,6 +165,57 @@ await runCases({
     await page.keyboard.down('KeyM'); await waitFor(page, (s) => s.missions[0]?.status === 'won', 40); await page.keyboard.up('KeyM');
     await page.waitForTimeout(500);
     await look(page, 'jam', 'won', [false]);
+    await k.context.close();
+  },
+  // M5: every stage of the river rescue.
+  rescue: async () => {
+    const k = await game(browser, app.url, { save: careerWith(6, { met: ['pursuit'], calls: 5, reputation: 10 }) });
+    const { page } = k, c = { page, keys: new Keys(page) } as unknown as Ctl, t = raftTracker();
+    await waitFor(page, (s) => s.missions.length > 0, 40);
+    await page.waitForTimeout(800);
+    await look(page, 'rescue', 'rcall', [false]);
+    const off = (s: State) => Math.hypot(s.rafts[0]!.pos.x - s.heli.pos.x, s.rafts[0]!.pos.z - s.heli.pos.z);
+    await travel(c, (s) => { const r = t(s); return r && { ...r, y: r.y + 16 }; }, 120);
+    await chaseTo(c, (s) => { const r = t(s); return r && { ...r, y: r.y + 16, max: 12 }; }, (s) => off(s) < 4 && s.heli.pos.y < s.rafts[0]!.pos.y + 18, 60);
+    await look(page, 'rescue', 'rover');
+    await chaseTo(c, (s) => { const r = t(s); return r && { ...r, max: 8 }; }, (s) => s.missions[0]?.stage === 'board', 60, () => -1);
+    await look(page, 'rescue', 'rclimb', [false]);
+    await chaseTo(c, (s) => { const r = t(s); return r && { ...r, max: 8 }; }, (s) => s.missions[0]?.stage === 'deliver', 80, () => -1);
+    await look(page, 'rescue', 'rbank');
+    const b = (await state(page)).missions[0]!.target, g = world.heightAt(b.x, b.z);
+    await travel(c, () => ({ x: b.x, z: b.z, y: g + 30 }), 40);
+    await chaseTo(c, () => ({ x: b.x, z: b.z, y: g + 1.5, max: 6 }), (s) => s.heli.grounded, 40);
+    await page.waitForTimeout(500);
+    await look(page, 'rescue', 'rout', [false]);
+    await waitFor(page, (s) => s.missions[0]?.status !== 'active', 20);
+    await page.waitForTimeout(500);
+    await look(page, 'rescue', 'rwon', [false]);
+    await k.context.close();
+  },
+  // M5: searching, following, police, lost.
+  pursuit: async () => {
+    const k = await game(browser, app.url, { save: careerWith(29, { met: ['rescue'], calls: 5, reputation: 10 }) });
+    const { page } = k, c = { page, keys: new Keys(page) } as unknown as Ctl;
+    await waitFor(page, (s) => s.missions.length > 0, 40);
+    await page.waitForTimeout(800);
+    await look(page, 'pursuit', 'psearch', [false, true]);
+    const car = (s: State) => s.chasers.find((q) => q.kind === 'getaway')!;
+    await travel(c, (s) => ({ ...s.missions[0]!.target, y: s.missions[0]!.target.y + 90 }), 200);
+    const follow = () => chaseTo(c, (s) => { const q = car(s); return { x: q.pos.x, z: q.pos.z, y: q.pos.y + 130, max: 25 }; }, (s) => s.missions[0]!.stage === 'work' && Math.hypot(car(s).pos.x - s.heli.pos.x, car(s).pos.z - s.heli.pos.z) < 30, 90);
+    await follow();
+    await look(page, 'pursuit', 'pfollow', [false]);
+    await follow();
+    await look(page, 'pursuit', 'pcockpit', [true]);
+    await follow();
+    await page.keyboard.press('Tab'); await page.waitForTimeout(400);
+    await look(page, 'pursuit', 'pmap', [false]);
+    await page.keyboard.press('Tab');
+    const away = car(await state(page)).pos;
+    await chaseTo(c, () => ({ x: away.x + 320, z: away.z + 320, y: away.y + 100, max: 40 }), (s) => s.missions[0]!.stage === 'reach', 30);
+    await look(page, 'pursuit', 'plost', [false]);
+    await waitFor(page, (s) => s.missions[0]?.status !== 'active', 80);
+    await page.waitForTimeout(500);
+    await look(page, 'pursuit', 'pend', [false]);
     await k.context.close();
   },
   lost: async () => {

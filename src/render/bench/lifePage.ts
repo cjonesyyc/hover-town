@@ -1,6 +1,6 @@
 // Made-up traffic, people and calls on the real map, in the real view. See life.ts for how it is run.
 import { arrived, IDLE, steer, type Goal } from '../../../tests/e2e/pilot.ts';
-import type { GameEvent, Heli, Mission, Snapshot } from '../../contracts/index.ts';
+import { Person, type Chaser, type GameEvent, type Heli, type Mission, type Raft, type Snapshot } from '../../contracts/index.ts';
 import type { CameraMode, FixedCamera } from '../../contracts/view.ts';
 import { loadWorld } from '../../world/load.ts';
 import { pixelScale } from '../retro.ts';
@@ -27,7 +27,7 @@ export interface Setup {
   sink?: number;
   wrecked?: boolean;
   /** Anything else about the helicopter. `vel` also moves it. */
-  more?: Partial<Pick<Heli, 'vel' | 'water' | 'bucket' | 'pouring' | 'shouting' | 'model' | 'damage' | 'fuel' | 'grounded'>>;
+  more?: Partial<Pick<Heli, 'vel' | 'water' | 'bucket' | 'pouring' | 'shouting' | 'model' | 'damage' | 'fuel' | 'grounded' | 'ladder' | 'passengers'>>;
   /** Fires on the roofs at these places; `y` is found. */
   fires?: { x: number; z: number; radius: number; heat: number }[];
   /** More calls after the first. */
@@ -40,6 +40,10 @@ export interface Setup {
   filling?: number;
   /** Presses of N. */
   next?: number;
+  /** A raft with this many people on it and `climbing` more on the ladder. A rescue call that is not on the way to the bank follows it. */
+  raft?: { x: number; z: number; sitting: number; climbing?: number; heading?: number; speed?: number };
+  /** Cars of a chase, starting on roads near a point. A pursuit in its `work` stage follows the first. `over`: the helicopter stays this far behind it. `row`: they stand side by side instead. */
+  chase?: { x: number; z: number; cars: Omit<Chaser, 'id' | 'pos' | 'heading'>[]; over?: number; row?: boolean };
 }
 
 const world = await loadWorld(async (name) => (await fetch(new URL(name, new URL('/world/', location.href)))).arrayBuffer());
@@ -54,7 +58,7 @@ const start = async (s: Setup) => {
   view.resize(innerWidth, innerHeight);
   const { x, z, heading } = s.heli;
   const pos = { x, y: s.heli.y ?? world.heightAt(x, z) + s.heli.up + 1.5, z };
-  const heli: Heli = { pos, vel: { x: 0, y: -(s.sink ?? 0), z: 0 }, heading, pitch: 0, roll: 0, rotor: 0.6, fuel: 0.7, damage: 0, water: 0, bucket: false, pouring: false, shouting: false, passengers: 0, grounded: s.heli.up < 0.1, wrecked: s.wrecked ?? false, model: 'magpie', ...s.more };
+  const heli: Heli = { pos, vel: { x: 0, y: -(s.sink ?? 0), z: 0 }, heading, pitch: 0, roll: 0, rotor: 0.6, fuel: 0.7, damage: 0, water: 0, bucket: false, pouring: false, ladder: false, shouting: false, passengers: 0, grounded: s.heli.up < 0.1, wrecked: s.wrecked ?? false, model: 'magpie', ...s.more };
   const cars = madeUpCars(world, cam ? cam.lookAt : pos, s.cars, s.reach ?? 450);
   const people = s.crowd ? madeUpPeople(world, s.crowd, s.crowd.list) : () => new Float32Array();
   const roofs = createObstacles(world);
@@ -68,12 +72,39 @@ const start = async (s: Setup) => {
   const others = (s.others ?? []).map((m, i) => makeCall(m!, i + 2));
   const now = { money: s.money ?? 1240, reputation: s.reputation ?? 0, shop: s.shop ?? null, wind: s.wind ?? { x: 0, y: 0, z: 0 }, fires };
   let tick = 600;
+  const chaseCars = s.chase ? madeUpCars(world, s.chase, s.chase.cars.length, 70) : null;
+  let rafts: Raft[] = [], chasers: Chaser[] = [];
+  const story = () => {
+    let afloat: Float32Array | null = null;
+    if (s.raft) {
+      const { x: rx, z: rz, sitting, climbing = 0, heading: way = 0.6, speed = 0 } = s.raft, t = (tick - 600) / 60, px = rx + Math.sin(way) * speed * t, pz = rz - Math.cos(way) * speed * t, py = world.heightAt(px, pz);
+      rafts = [{ id: 1, pos: { x: px, y: py, z: pz }, heading: way }];
+      if (mission?.type === 'rescue' && mission.stage !== 'deliver' && mission.stage !== 'unload') mission = { ...mission, target: { x: px, y: py, z: pz } };
+      const data = new Float32Array((sitting + climbing) * 4), sin = Math.sin(way), cos = Math.cos(way);
+      for (let i = 0; i < sitting + climbing; i++) {
+        const side = i % 2 ? 0.55 : -0.55, along = (Math.floor(i / 2) - 0.5) * 1.5;
+        if (i < sitting) data.set([px + side * cos - along * sin, py + 0.2, pz + side * sin + along * cos, Person.sit], i * 4);
+        else data.set([pos.x, pos.y - 6 + ((t * 0.7 + (i - sitting) * 2) % 4), pos.z, Person.climb], i * 4);
+      }
+      afloat = data;
+    }
+    if (chaseCars) {
+      const d = chaseCars(1 / 60);
+      chasers = s.chase!.cars.map((c, i) => ({ ...c, id: i + 1, pos: { x: d[i * 4]!, y: d[i * 4 + 1]!, z: d[i * 4 + 2]! }, heading: d[i * 4 + 3]! }));
+      if (s.chase!.row) chasers = chasers.map((c, i) => { const x = s.chase!.x + i * 5, z = s.chase!.z; return { ...c, pos: { x, y: world.heightAt(x, z), z }, heading: 0.5 }; });
+      const first = chasers[0]!;
+      if (mission?.type === 'pursuit' && mission.stage === 'work') mission = { ...mission, target: { ...first.pos } };
+      if (s.chase!.over !== undefined) { pos.x = first.pos.x; pos.z = first.pos.z + s.chase!.over; }
+    }
+    return afloat;
+  };
   const step = (events: readonly GameEvent[] = []): Snapshot => {
     tick++;
     if (s.more?.vel) { pos.x += heli.vel.x / 60; pos.y += heli.vel.y / 60; pos.z += heli.vel.z / 60; } else pos.y -= (s.sink ?? 0) / 60;
     heli.water = Math.min(1, heli.water + (s.filling ?? 0) / 60);
     if (mission) mission = { ...mission, timeLeft: Math.max(0, mission.timeLeft - 1 / 60) };
-    return { tick, heli: { ...heli, pos: { ...heli.pos } }, missions: mission ? [mission, ...others] : [], ...now, cars: cars(1 / 60), people: people(tick / 60), events };
+    const afloat = story();
+    return { tick, heli: { ...heli, pos: { ...heli.pos } }, missions: mission ? [mission, ...others] : [], ...now, rafts, chasers, cars: cars(1 / 60), people: afloat ?? people(tick / 60), events };
   };
   let prev = step(), curr = step();
   await view.ready();
@@ -195,8 +226,10 @@ const play = async (follow: CameraMode, seed: number) => {
   };
 };
 /** Plays a fire or jam in the real sim without drawing and keeps every snapshot, to show any part of it afterwards. */
-const record = async (follow: CameraMode, type: 'fire' | 'jam', seed: number) => {
+const record = async (follow: CameraMode, type: 'fire' | 'jam' | 'rescue' | 'pursuit', seed: number) => {
   const { pilotWith, fightFire, clearJam, goHome, ask } = await import('../../sim/testCalls.ts');
+  const { doRescue } = await import('../../sim/testRescue.ts');
+  const { doPursuit } = await import('../../sim/testPursuit.ts');
   const view = createGameView(canvas, document.getElementById('hud')!, world);
   view.setCamera(follow);
   view.resize(innerWidth, innerHeight);
@@ -205,7 +238,7 @@ const record = async (follow: CameraMode, type: 'fire' | 'jam', seed: number) =>
   const fly = p.fly;
   p.fly = (seconds, controls, watch) => fly(seconds, controls, (h) => { film.push(p.last); watch?.(h); });
   p.fly(1);
-  const result = type === 'fire' ? fightFire(p, m) : clearJam(p, m);
+  const result = type === 'fire' ? fightFire(p, m) : type === 'rescue' ? doRescue(p, m) : type === 'pursuit' ? doPursuit(p, m) : clearJam(p, m);
   p.fly(3);
   const home = goHome(p);
   p.fly(2);

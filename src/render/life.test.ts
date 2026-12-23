@@ -79,7 +79,7 @@ describe('people', () => {
     let prev = new Float32Array([0, 0, 0, 0, 50, 0, 0, 1]);
     for (let i = 1; i < 90; i++) {
       const next = new Float32Array([0, 0, 0, 0, 50 - i * 0.023, 0, 0, 1]);
-      people.update(prev, next, 1, 1 / 60, new THREE.Vector3(), 0, -100, false);
+      people.update(prev, next, 1, 1 / 60, new THREE.Vector3(), 0, -100, 0, { spread: () => {} }, false);
       prev = next;
     }
     const place = people.mesh.geometry.getAttribute('place');

@@ -1,19 +1,23 @@
 import type { Input, Mission, Order, World } from '../contracts/index.ts';
-import { newCareer, saveCareer, type Career } from './career.ts';
+import { NEW_KINDS, newCareer, saveCareer, type Career } from './career.ts';
 import { createDeckFinder, createPrismFinder } from './buildings.ts';
 import { canDip } from './missions/fire.ts';
 import { hop, spotFor } from './testMedevac.ts';
 import { flyTo, pilot } from './testPilot.ts';
+import { doPursuit } from './testPursuit.ts';
+import { doRescue } from './testRescue.ts';
 
 type Pilot = ReturnType<typeof pilot>;
 export const active = (p: Pilot): Mission | undefined => p.last.missions.find((m) => m.status === 'active');
-export const careerWith = (seed: number, change: Partial<Career>): string => saveCareer({ ...newCareer(seed), ...change }, false);
+export const careerWith = (seed: number, change: Partial<Career>): string => saveCareer({ ...newCareer(seed), news: NEW_KINDS.length, met: [...NEW_KINDS], ...change }, false);
 
 const foundAt = new Map<string, number>();
 /** A pilot with some experience whose first call is of the wanted kind, a few seconds after it came in. */
 export const pilotWith = (world: World, type: Mission['type'], change: Partial<Career> = {}, seed = 1): { p: Pilot; m: Mission } => {
+  // A new kind that was never met is the next call.
+  if (type === 'rescue' || type === 'pursuit') change = { met: NEW_KINDS.filter((k) => k !== type), ...change };
   const key = JSON.stringify([type, change, seed, world.bounds]);
-  for (let calls = foundAt.get(key) ?? 1; calls < 60; calls++) {
+  for (let calls = foundAt.get(key) ?? (type === 'rescue' || type === 'pursuit' ? 5 : 1); calls < 60; calls++) {
     const p = pilot(world, seed, careerWith(seed, { reputation: 10, ...change, calls }));
     for (let i = 0; i < 40 * 60 && !active(p); i++) p.fly(1 / 60);
     const m = active(p);
@@ -106,7 +110,8 @@ export const playCareer = (p: Pilot, seconds: number, speed = 45): string[] => {
     if (p.heli.fuel < 0.4 || p.heli.damage > 40) shop();
     else if (!m) p.fly(0.5);
     else {
-      const ok = m.type === 'medevac' ? doMedevac(p, m, speed) : m.type === 'fire' ? fightFire(p, m, speed) >= 0 : clearJam(p, m, speed);
+      const ok = m.type === 'medevac' ? doMedevac(p, m, speed) : m.type === 'fire' ? fightFire(p, m, speed) >= 0
+        : m.type === 'rescue' ? doRescue(p, m, speed) : m.type === 'pursuit' ? doPursuit(p, m) : clearJam(p, m, speed);
       note(`${m.type} ${m.place}: ${p.last.missions.find((x) => x.id === m.id)?.status ?? 'gone'}${ok ? '' : ' (flight failed)'}, fuel ${p.heli.fuel.toFixed(2)}`);
     }
   }

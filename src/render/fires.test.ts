@@ -57,3 +57,17 @@ it('water falls to the ground, splashes there and is gone', () => {
   expect(effects.alive).toBe(0);
   effects.dispose();
 });
+it('somebody falling into the river splashes like the helicopter does, without a shock or a fireball', () => {
+  const s: EffectState = { x: 0, y: 10, z: 0, above: 60, floor: 0, surface: 1, rotor: 0, damage: 0, wrecked: false, wind: calm, vx: 0, vy: 0, vz: 0, bucketX: 0, bucketY: 4, bucketZ: 0, pouring: false, filling: false, land: () => 0 };
+  const drops = (t: 'splash' | 'overboard' | 'crash') => {
+    const effects = createEffects();
+    effects.update(s, [{ t, at: calm }], 1 / 60);
+    const { alive, shake } = effects;
+    effects.dispose();
+    return { alive, shake };
+  };
+  expect(drops('overboard')).toEqual(drops('splash'));
+  expect(drops('overboard')).toMatchObject({ shake: 0 });
+  expect(drops('overboard').alive).toBeGreaterThan(20);
+  expect(drops('crash').shake).toBeGreaterThan(0.5);
+});

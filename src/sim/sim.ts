@@ -1,6 +1,6 @@
 import { Surface, type CreateSim, type GameEvent, type Heli, type Input } from '../contracts/index.ts';
 import { createBucket } from './bucket.ts';
-import { contains, createDeckFinder, createPrismFinder, isPier, topAt } from './buildings.ts';
+import { contains, createDeckFinder, createPrismFinder, isPier, overlap, topAt, type Prism } from './buildings.ts';
 import { bill, crashed, gainReputation, loadCareer, luckOf, saveCareer } from './career.ts';
 import { ceilingOver, easeAtEdge, floorUnder, hitUnderside, hitWalls, slide, touchDown, type Contact, type WallHit } from './contact.ts';
 import { createFlight, loadOf, stepFlight, type Surroundings } from './flight.ts';
@@ -9,7 +9,7 @@ import { createDirector } from './missions/director.ts';
 import { offersFor, place } from './shop.ts';
 import { createSlots } from './slots.ts';
 import { createTraffic, type Obstacle } from './traffic.ts';
-import { BODY, BUCKET, CALLS, CRASH, DAMAGE, DT, FUEL, GROUND, HEIGHT, MODELS, ROTOR, START, TRAFFIC, WALKERS } from './tuning.ts';
+import { BODY, BUCKET, CALLS, CRASH, DAMAGE, DT, FUEL, GROUND, HEIGHT, MODELS, RESCUE, ROTOR, START, TRAFFIC, WALKERS } from './tuning.ts';
 import { createWalkers } from './walkers.ts';
 import { createWind } from './wind.ts';
 
@@ -54,7 +54,7 @@ export const createSim: CreateSim = (world, seed, save) => {
   const traffic = createTraffic(world, luck);
   const stepWalkers = createWalkers(world, luck, findParts, crowd);
   const bucket = createBucket();
-  let bucketOut = false;
+  let bucketOut = false, ladderOut = false;
   /** What it carries. Fuel and damage belong to the career. */
   let water = 0, passengers = 0;
   const craft = () => career.hangar[career.flying]!;
@@ -74,6 +74,26 @@ export const createSim: CreateSim = (world, seed, save) => {
   /** Seconds spent down without fuel away from base. */
   let stranded = 0;
   const atBase = () => s.grounded && wreck === 0 && bases.some((b) => Math.hypot(b.pos.x - s.pos.x, b.pos.z - s.pos.z) <= b.radius);
+
+  const waterWithin = ({ x, z }: { x: number; z: number }, r: number): boolean => [r / 2, r].some((d) => [0, 1, 2, 3, 4, 5, 6, 7].some((i) =>
+    world.surfaceAt(x + Math.cos((i * Math.PI) / 4) * d, z + Math.sin((i * Math.PI) / 4) * d) === Surface.water));
+  /** What the flight model does for somebody busy on the river: the skids stay dry, and near a raft the hover goes along with it. */
+  const riverHelp = (overWater: boolean, near: Prism[]): Partial<Surroundings> => {
+    if (craft().fuel <= 0) return {};
+    const { pos } = s, dips: number[] = [];
+    if (overWater && bucketOut) dips.push(BUCKET.dip);
+    // The whole river as long as somebody is aboard, and over the bank until it is slow enough to land there.
+    const waiting = director.raftNear(pos, RESCUE.careful) !== null, dry = (waiting || director.carrying())
+      && (overWater || (Math.hypot(s.vel.x, s.vel.z) > RESCUE.landBelow && (waiting || waterWithin(pos, RESCUE.shore))));
+    if (dry) dips.push(RESCUE.hover);
+    const raft = ladderOut ? director.raftNear(pos, RESCUE.follow) : null, help: Partial<Surroundings> = dips.length ? { dip: Math.max(...dips), dry } : {};
+    if (!raft || pos.y - raft.pos.y > RESCUE.followUp) return help;
+    // Never carried into a bridge.
+    const speed = Math.max(0.1, Math.hypot(raft.vel.x, raft.vel.z)), ux = raft.vel.x / speed, uz = raft.vel.z / speed;
+    const blocked = [...near, ...findPrisms(pos.x + ux * RESCUE.mind / 2, pos.z + uz * RESCUE.mind / 2, RESCUE.mind / 2)]
+      .some((p) => p.top > pos.y - GROUND.skids && p.bottom < pos.y + BODY.head + 0.5 && [0.3, 0.65, 1].some((d) => overlap(p, pos.x + ux * RESCUE.mind * d, pos.z + uz * RESCUE.mind * d, BODY.radius + 1)));
+    return blocked ? help : { ...help, carry: { x: raft.pos.x, z: raft.pos.z, vel: raft.vel } };
+  };
 
   /** Move, then settle walls and undersides before floors so the floor is judged where it really ends up. */
   const settle = (move: () => void, steering = false, stick = steering): { wall: WallHit | null; contact: Contact | null } => {
@@ -184,7 +204,7 @@ export const createSim: CreateSim = (world, seed, save) => {
       const floor = floorUnder(world, near, x, z, { ...s.pos, down: true });
       const overWater = floor.roof === null && world.surfaceAt(x, z) === Surface.water;
       if (wreck > 0) fall(events);
-      else fly(input, { below: floor.y, above: ceilingOver(near, x, z, s.pos).y, canSit: !overWater, wind, terrainAt: world.heightAt, ...(floor.roof?.deck ? { deckAt } : {}), ...(bucketOut && overWater && craft().fuel > 0 ? { dip: BUCKET.dip } : {}) }, events);
+      else fly(input, { below: floor.y, above: ceilingOver(near, x, z, s.pos).y, canSit: !overWater, wind, terrainAt: world.heightAt, ...(floor.roof?.deck ? { deckAt } : {}), ...riverHelp(overWater, near) }, events);
       const jumped = events.some((e) => e.t === 'respawn');
 
       const offers = () => (atBase() ? offersFor(career, passengers > 0) : null);
@@ -194,8 +214,10 @@ export const createSim: CreateSim = (world, seed, save) => {
         if (career.flying !== before) { water = 0; bucket.empty(); }
       }
       const model = MODELS[career.flying];
+      const flying = wreck === 0 && !s.grounded && !jumped, raft = flying && passengers < model.seats ? director.raftNear(s.pos, RESCUE.ladderNear) : null;
+      ladderOut = !!raft && s.pos.y - raft.pos.y < RESCUE.ladderUp && (overWater || s.pos.y - GROUND.skids - floor.y > BUCKET.unstow);
       const hang = bucket.step({
-        pos: s.pos, vel: s.vel, floor: floor.y, overWater, flying: wreck === 0 && !s.grounded && !jumped, open: !!input.tool,
+        pos: s.pos, vel: s.vel, floor: floor.y, overWater, flying, open: !!input.tool, away: ladderOut,
         needed: director.fires().length > 0, water, size: model.bucket,
       }, events);
       water = hang.water;
@@ -203,24 +225,28 @@ export const createSim: CreateSim = (world, seed, save) => {
       const heli: Heli = {
         pos: { ...s.pos }, vel: { ...s.vel }, heading: s.heading, pitch: s.pitch, roll: s.roll, rotor: s.rotor,
         fuel: craft().fuel, damage: craft().damage, water, passengers, bucket: hang.out, pouring: hang.pouring,
-        shouting: !!input.megaphone && wreck === 0, grounded: s.grounded, wrecked: wreck > 0, model: model.name,
+        ladder: ladderOut, shouting: !!input.megaphone && wreck === 0, grounded: s.grounded, wrecked: wreck > 0, model: model.name,
       };
       const { missions, paid, credit } = director.step({
-        heli, events, reputation: career.reputation, seats: model.seats, water: hang.landed,
+        heli, events, reputation: career.reputation, seats: model.seats, water: hang.landed, street: traffic.street,
         waiting: s.grounded ? traffic.waitingNear(s.pos.x, s.pos.z, TRAFFIC.look) : 0, board: (people) => { passengers += people; },
       });
       heli.passengers = passengers;
       career.money += paid;
       career.calls = director.offered;
       career.heard = director.heard;
+      career.news = director.news;
+      career.met = director.met;
       gainReputation(career, credit);
       const viewer = { pos: heli.pos, vel: heli.vel, jumped: tick === 0 || jumped };
       stepWalkers(viewer);
       const blocks: Obstacle[] = [{ ...heli.pos, y: heli.pos.y - GROUND.skids, r: TRAFFIC.heliRoom, low: TRAFFIC.heliLow }];
       for (const p of director.people()) blocks.push({ x: p.x, y: p.y, z: p.z, r: TRAFFIC.personRoom, low: 1 });
-      const cars = traffic.step(viewer, blocks, director.jams());
+      const chasers = director.chasers();
+      const cars = traffic.step(viewer, blocks, director.jams(), chasers.length ? director.rushers() : []);
       return {
         tick: ++tick, heli, missions, money: career.money, reputation: career.reputation, shop: offers(), wind, cars, people: crowd.flush(),
+        rafts: director.rafts().map(({ id, pos, heading }) => ({ id, pos: { ...pos }, heading })), chasers: chasers.map(({ id, kind, body, color, x, y, z, heading }) => ({ id, kind, body, color, pos: { x, y, z }, heading })),
         fires: director.fires().map(({ building, at, radius, heat }) => ({ building, at: { ...at }, radius, heat: clamp(heat, 0, 1) })), events,
       };
     },

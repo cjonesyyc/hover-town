@@ -1,18 +1,23 @@
 import { createRng, type GameEvent, type Heli, type Mission, type Place, type World } from '../../contracts/index.ts';
 import type { Splash } from '../bucket.ts';
 import type { Prism } from '../buildings.ts';
-import { UNLOCKS } from '../career.ts';
+import { NEW_KINDS, UNLOCKS, type Career, type NewKind } from '../career.ts';
+import type { Driver, Street } from '../chase.ts';
+import { riverOf } from '../river.ts';
 import { roadsOf } from '../roads.ts';
 import type { Slots } from '../slots.ts';
+import type { Rusher } from '../traffic.ts';
 import { CALLS, DT } from '../tuning.ts';
-import { flat, type Actor, type Call, type CallKind, type Cause, type Fire, type Jam } from './call.ts';
+import { flat, type Actor, type Call, type CallKind, type Cause, type Fire, type Jam, type Raft } from './call.ts';
 import { fire } from './fire.ts';
 import { jam } from './jam.ts';
 import { medevac } from './medevac.ts';
-import { LOW_FUEL, UNLOCK_LINES } from './radio.ts';
+import { pursuit } from './pursuit.ts';
+import { rescue } from './rescue.ts';
+import { LOW_FUEL, NEW_KIND_LINES, UNLOCK_LINES } from './radio.ts';
 
 /** Every kind of call there is. A new kind needs its own file and a place in this list. */
-const KINDS: Record<Mission['type'], CallKind> = { medevac, fire, jam };
+const KINDS: Record<Mission['type'], CallKind> = { medevac, fire, jam, rescue, pursuit };
 type Kind = keyof typeof KINDS;
 
 export interface Around {
@@ -25,6 +30,8 @@ export interface Around {
   water: readonly Splash[];
   /** Cars standing close to a helicopter that is parked on the ground. */
   waiting: number;
+  /** The traffic. */
+  street: Street;
   board(people: number): void;
 }
 
@@ -32,10 +39,13 @@ export interface Around {
  * Chooses when and where calls come in, runs them, pays for them, and shows their people. The career so far
  * says how many calls there were and which unlocks were announced; `luck` decides everything random.
  */
-export const createDirector = (world: World, luck: number, base: Place, findPrisms: (x: number, z: number, r: number) => Prism[], slots: Slots, career: { calls: number; heard: number }) => {
-  let offered = career.calls, heard = career.heard, quiet = 0;
+export const createDirector = (world: World, luck: number, base: Place, findPrisms: (x: number, z: number, r: number) => Prism[], slots: Slots, career: Pick<Career, 'calls' | 'heard' | 'news' | 'met'>) => {
+  let offered = career.calls, { heard, news } = career, met: readonly NewKind[] = career.met, quiet = 0;
   const rng = createRng(luck ^ 0xca115);
   const roads = roadsOf(world);
+  // Looked at now, so the first of these calls does not make the picture stop.
+  // No roads, no calls.
+  if (world.graph.edges.length) { riverOf(world); roads.middle(0); }
   const between = (a: number, b: number) => a + rng() * (b - a);
   let running: Call[] = [];
   /** Calls that are over but still have people or fires on show. */
@@ -57,25 +67,39 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
   const fires = (): Fire[] => [...running, ...ended].flatMap((c) => c.fires ?? []);
   const jams = (): Jam[] => running.flatMap((c) => (c.jam ? [c.jam] : []));
 
-  const choose = (reputation: number): NonNullable<typeof wanted> => {
+  const rafts = (): Raft[] => [...running, ...ended].flatMap((c) => (c.raft ? [c.raft] : []));
+  const chasers = (): Driver[] => [...running, ...ended].flatMap((c) => c.chasers ?? []);
+  const rushers = (): Rusher[] => [...running, ...ended].flatMap((c) => (c.chasers?.length ? c.ways?.() ?? [] : []));
+  /** The nearest raft within r metres with somebody still on it. */
+  const raftNear = (at: { x: number; z: number }, r: number): Raft | null => running.reduce<Raft | null>((best, { raft }) => (raft?.waiting && flat(raft.pos, at) < Math.min(r, best ? flat(best.pos, at) : Infinity) ? raft : best), null);
+  /** Is somebody from a raft in the helicopter? */
+  const carrying = (): boolean => running.some(({ raft }) => !!raft?.aboard);
+
+  /** Newer kinds come with some reputation, or simply after a few calls. */
+  const comes = (kind: NewKind, reputation: number) => reputation >= CALLS.unlocks[kind] || offered >= CALLS.anyway[kind];
+  /** `skip`: a kind there was no place for just now. */
+  const choose = (reputation: number, skip: Kind | null = null): NonNullable<typeof wanted> => {
     // Everybody starts with the same kind, the one that needs only flying and landing.
-    if (offered === 0 && !wanted) return { kind: 'medevac', tries: 0 };
+    if (offered === 0 && !skip) return { kind: 'medevac', tries: 0 };
+    // Then nobody waits long for something they have never done.
+    const fresh = NEW_KINDS.find((k) => k !== skip && offered >= CALLS.anyway[k] && !met.includes(k));
+    if (fresh) return { kind: fresh, tries: 0 };
     const cause = troubles.find((t) => !running.some((c) => c.jam && flat(c.jam, t) < 200));
     if (cause && rng() < CALLS.caused) { troubles = troubles.filter((t) => t !== cause); return { kind: 'jam', cause, tries: 0 }; }
-    const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'fire' || reputation >= CALLS.fires);
+    const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => k !== skip && (k !== 'fire' || reputation >= CALLS.fires) && ((k !== 'rescue' && k !== 'pursuit') || comes(k, reputation)));
     const weights = kinds.map((k) => CALLS.often[k] * (k === last ? CALLS.again : 1));
     let pick = rng() * weights.reduce((sum, w) => sum + w, 0);
     return { kind: kinds.find((_, i) => (pick -= weights[i]!) < 0) ?? 'medevac', tries: 0 };
   };
 
-  const step = ({ heli, events, reputation, seats, water, waiting, board }: Around): { missions: Mission[]; paid: number; credit: number } => {
+  const step = ({ heli, events, reputation, seats, water, waiting, street, board }: Around): { missions: Mission[]; paid: number; credit: number } => {
     let paid = 0, credit = 0, aboard = heli.passengers;
     const now = events.slice();
     const harm = Math.max(0, heli.damage - damage);
     damage = heli.damage;
     const room = CALLS.room.filter((r) => reputation >= r).length;
     finished = finished.filter((f) => (f.left -= DT) > 0);
-    const before = running;
+    const before = running, everybody = people();
     running = running.filter((call) => {
       const { mission } = call;
       const say = (text: string) => events.push({ t: 'update', mission: mission.id, text });
@@ -83,7 +107,7 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
       age.set(call, old + DT);
       if (call.lowFuel && old < CALLS.hint && old + DT >= CALLS.hint) events.push({ t: 'update', mission: 0, text: LOW_FUEL });
       const end = call.step({
-        heli, events: now, harm, seats: seats - aboard, water, say,
+        heli, events: now, harm, seats: seats - aboard, water, say, street, people: everybody,
         board: (n) => { aboard += n; board(n); },
         emit: (e) => events.push(e),
       });
@@ -118,16 +142,17 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
       wanted ??= choose(reputation);
       const { kind, cause } = wanted;
       const call = KINDS[kind].offer({
-        world, roads, rng, findPrisms, base, heli, earlier: offered, reputation, burning: new Set(fires().map((f) => f.building)), ...(cause ? { cause } : {}),
+        world, roads, rng, findPrisms, base, heli, earlier: offered, reputation, seats: seats - aboard - running.reduce((sum, c) => sum + (c.needs?.() ?? 0), 0), burning: new Set(fires().map((f) => f.building)), ...(cause ? { cause } : {}),
       }, offered + 1);
       if (!call) {
         // Not every world has room for every kind.
-        if (++wanted.tries >= CALLS.persist / (cause ? 5 : 1)) wanted = choose(reputation);
+        if (++wanted.tries >= CALLS.persist / (cause ? 5 : 1)) wanted = choose(reputation, kind);
         continue;
       }
       wanted = null;
       last = kind;
       offered++;
+      if ((kind === 'rescue' || kind === 'pursuit') && !met.includes(kind)) met = [...met, kind];
       running.push(call);
       age.set(call, 0);
       events.push({ t: 'dispatch', mission: call.mission.id, text: call.opening });
@@ -140,13 +165,16 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
 
     // What a better name has unlocked, in a pause and well before the next call.
     quiet = events.some((e) => 'text' in e) ? 0 : quiet + DT;
-    if (heard < UNLOCKS.length && reputation >= UNLOCKS[heard]! && quiet > CALLS.quiet && !heli.wrecked && (running.length >= room || untilNext > CALLS.quiet)) {
-      events.push({ t: 'update', mission: 0, text: UNLOCK_LINES[heard]! });
-      heard++;
-      quiet = 0;
+    if (quiet > CALLS.quiet && !heli.wrecked && (running.length >= room || untilNext > CALLS.quiet)) {
+      const kind = NEW_KINDS[news];
+      let text: string | null = null;
+      if (heard < UNLOCKS.length && reputation >= UNLOCKS[heard]!) text = UNLOCK_LINES[heard++]!;
+      // No news for somebody who has had one already.
+      else if (kind && (met.includes(kind) || reputation >= CALLS.unlocks[kind])) { text = met.includes(kind) ? null : NEW_KIND_LINES[news]!; news++; }
+      if (text) { events.push({ t: 'update', mission: 0, text }); quiet = 0; }
     }
 
-    for (const call of ended) if (!before.includes(call)) call.after?.();
+    for (const call of ended) if (!before.includes(call)) call.after?.({ heli, street, people: everybody });
     cast = cast.filter(({ actor, slot, call }) => {
       const stays = call.people.includes(actor)
         && (running.includes(call) || Math.hypot(actor.x - heli.pos.x, actor.y - heli.pos.y, actor.z - heli.pos.z) < CALLS.forget);
@@ -159,9 +187,9 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
       const slot = slots.take(actor.x, actor.z);
       if (slot >= 0) cast.push({ actor, slot, call });
     }
-    ended = ended.filter((call) => call.fires?.length || cast.some((c) => c.call === call));
+    ended = ended.filter((call) => call.fires?.length || call.chasers?.length || cast.some((c) => c.call === call));
     for (const { actor, slot } of cast) slots.put(slot, actor.x, actor.y, actor.z, actor.state);
     return { missions: [...running.map((c) => c.mission), ...finished.map((f) => f.mission)].map((m) => ({ ...m, target: { ...m.target } })), paid, credit };
   };
-  return { step, people, fires, jams, get offered() { return offered; }, get heard() { return heard; } };
+  return { step, people, fires, jams, rafts, chasers, rushers, raftNear, carrying, get offered() { return offered; }, get heard() { return heard; }, get news() { return news; }, get met(): NewKind[] { return [...met]; } };
 };

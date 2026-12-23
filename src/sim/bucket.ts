@@ -22,6 +22,8 @@ export interface Hang {
   open: boolean;
   /** A fire is burning somewhere, so the bucket is needed. */
   needed: boolean;
+  /** The ladder hangs there instead, unless the pilot asks for the bucket. */
+  away: boolean;
   water: number;
   /** Size of the bucket, relative to the Magpie's. */
   size: number;
@@ -35,7 +37,7 @@ export const createBucket = () => {
     empty: () => { out = dipping = false; falling = []; },
     step: (h: Hang, events: GameEvent[]): { out: boolean; pouring: boolean; water: number; landed: Splash[] } => {
       const above = h.pos.y - GROUND.skids - h.floor, bottom = h.pos.y - BUCKET_BELOW;
-      out = h.flying && (h.needed || h.open || h.water > 0) && (h.overWater || h.open || above > (out ? BUCKET.stow : BUCKET.unstow));
+      out = h.flying && (h.open || (!h.away && (h.needed || h.water > 0))) && (h.overWater || h.open || above > (out ? BUCKET.stow : BUCKET.unstow));
       let { water } = h, pouring = false;
       const under = out && h.overWater && bottom <= h.floor;
       if (under) {

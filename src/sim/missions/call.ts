@@ -1,8 +1,10 @@
 import { Person, type GameEvent, type Heli, type Mission, type PersonState, type Place, type Vec3, type World } from '../../contracts/index.ts';
 import type { Splash } from '../bucket.ts';
 import type { Prism } from '../buildings.ts';
+import type { Driver, Street } from '../chase.ts';
 import { clamp } from '../math.ts';
 import type { Roads } from '../roads.ts';
+import type { Rusher } from '../traffic.ts';
 import { CALLS, DT, FUEL } from '../tuning.ts';
 
 /** Somebody with a part in a call. Change it freely; the director shows it and keeps its slot. */
@@ -23,6 +25,8 @@ export interface Setting {
   earlier: number;
   /** 0…100. Better pilots get harder calls. */
   reputation: number;
+  /** Free seats that no other call needs. */
+  seats: number;
   /** Buildings that burn already. */
   burning: ReadonlySet<number>;
   /** Trouble on the road that this call should be about. Only jams know what to do with it. */
@@ -33,6 +37,9 @@ export interface Cause { x: number; z: number; why: 'fire' | 'patient' | 'parked
 export interface Fire { building: number; at: Vec3; radius: number; heat: number }
 /** A knot of drivers who will not move. `hold` is how firmly it is stuck, 1…0; traffic lets cars go as it drops. */
 export interface Jam { x: number; y: number; z: number; r: number; hold: number }
+
+/** A raft adrift, how fast it moves, how many still wait for the ladder, and how many of its people are in the helicopter. */
+export interface Raft { id: number; pos: Vec3; heading: number; vel: { x: number; z: number }; waiting: number; aboard: number }
 
 /** What a running call sees and may do during one step. */
 export interface Turn {
@@ -45,6 +52,9 @@ export interface Turn {
   seats: number;
   /** Water that came down in this step. */
   water: readonly Splash[];
+  /** The traffic, as it was a moment ago, and the people of all running calls. */
+  street: Street;
+  people: readonly Actor[];
   /** Passengers get in (positive) or out (negative). */
   board(people: number): void;
   /** News for the panel. */
@@ -63,6 +73,13 @@ export interface Call {
   fires?: readonly Fire[];
   /** The jam it is about, while the call runs. */
   jam?: Jam;
+  /** The raft it is about. It stays on show after the end as long as the people do. */
+  raft?: Raft;
+  /** Cars that hunt or flee because of it, on show until the list is empty, and the ways they will take next. */
+  readonly chasers?: readonly Driver[];
+  ways?(): Rusher[];
+  /** Seats it will still need. */
+  needs?(): number;
   /** 0…1. The time bonus, when it is not simply the share of time left. */
   bonus?(): number;
   /** The tank was low when it came in, so the pilot is told. */
@@ -70,7 +87,7 @@ export interface Call {
   /** Returns the last radio line with the result once it is over. After that it is not called again. */
   step(turn: Turn): { result: 'won' | 'lost'; text: string } | null;
   /** Called instead once it is over, while its people or fires are still on show. */
-  after?(): void;
+  after?(around: Pick<Turn, 'heli' | 'street' | 'people'>): void;
 }
 
 /** A kind of call. `offer` gets one try per call and returns null when it found no good place this time. */

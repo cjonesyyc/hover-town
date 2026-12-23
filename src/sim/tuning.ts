@@ -159,6 +159,9 @@ export const GROUND = {
   friction: 14,
   /** m. Half the distance over which the slope is measured. */
   slopeProbe: 2,
+  /** m. The map's water reaches a few metres up the bank; ground this much higher than the water beside it, within so many m, is the bank. */
+  bankRise: 0.25,
+  bankProbe: 6,
   /** rad. Steepest ground to rest on; steeper slopes slide it downhill. */
   maxSlope: 10 * deg,
   /** m. A ledge this much above the skids is stepped onto; higher is a wall. */
@@ -275,6 +278,10 @@ export const BUCKET = {
   /** m/s over the water up to which that help is complete, and from which there is none: a fast, low pass is the pilot's own risk. */
   dipCalm: 20,
   dipWild: 30,
+  /** With Shift held over water: s ahead that a rising bank is noticed, m of rise that count, and m of skid clearance kept over it. */
+  bankLook: 1.6,
+  bankRise: 0.4,
+  bankClear: 1,
 } as const;
 
 export const WIND = {
@@ -412,6 +419,9 @@ export const TRAFFIC = {
   /** m ahead on the road that drivers steer for, and s of driving on top. Longer cuts corners, shorter wobbles. */
   aim: 2.5,
   aimTime: 0.25,
+  /** m that cars pull over for somebody in a hurry, and m from it within which they do. */
+  aside: 0.7,
+  asideNear: 45,
   /** m. Tightest circle a car can drive. */
   circle: 4,
   /** m per metre driven when a car is raised onto a bridge that overlaps its road. */
@@ -468,13 +478,16 @@ export const CALLS = {
   quiet: 7,
   /** Reputation from which fires come in: after the first call that went well. */
   fires: 5,
+  /** Reputation from which the newer kinds come in, and the number of calls after which they do so anyway: nobody should miss them. */
+  unlocks: { rescue: 6, pursuit: 14 },
+  anyway: { rescue: 2, pursuit: 4 },
   /** How often each kind comes, relative to the others. */
-  often: { medevac: 1, fire: 1, jam: 0.8 },
+  often: { medevac: 1, fire: 1, jam: 0.8, rescue: 1, pursuit: 1 },
   /** The same for the kind that came last. Lower gives more variety. */
   again: 0.3,
   /** Reputation won and lost with each kind. Nobody minds a jam that sorts itself out, or a call never begun because of another one. */
-  won: { medevac: 7, fire: 9, jam: 5 },
-  lost: { medevac: 4, fire: 4, jam: 0 },
+  won: { medevac: 7, fire: 9, jam: 5, rescue: 9, pursuit: 7 },
+  lost: { medevac: 4, fire: 4, jam: 0, rescue: 4, pursuit: 2 },
   /** Time allowed at reputation 0, as a multiple of the strict time… */
   patience: 1.4,
   /** …which counts from this reputation on. */
@@ -693,4 +706,251 @@ export const JAM = {
   usual: 1800,
   easiest: 1,
   hardest: 1.6,
+} as const;
+
+export const RIVER = {
+  /** m between the points at which the map is searched for water; the map's own surface has one every 10 m. */
+  grid: 5,
+  /** m of open water needed around a place for it to count as river. */
+  room: 7,
+  /** m kept from piers there, and m above the water a bridge must be to drift under it. */
+  solid: 5,
+  headroom: 3,
+  /** How much a raft prefers the middle, and the m from the bank that count as the middle. */
+  middle: 4,
+  wide: 45,
+  /** How often the way is smoothed. More cuts corners. */
+  smooth: 14,
+  /** m between the points at which the way is checked for real. */
+  check: 4,
+  /** m of open water always kept around the middle of a raft, and how far beside its way it can be pushed at most. */
+  raft: 6,
+  stray: 7,
+  /** m always kept between the middle of a raft and a pier. */
+  berth: 4,
+} as const;
+
+export const RESCUE = {
+  /** $ for the first person and for each one more. */
+  pay: 620,
+  payEach: 160,
+  /** m from the player to the raft, at reputation 0 and at 100. */
+  near: 450,
+  far: 2000,
+  farHard: 3600,
+  /** m/s the river carries it, give or take a quarter. A walk at first, a jog for the best pilots. */
+  slow: 1.4,
+  fast: 2.8,
+  /** s allowed on top of the flying, and for each person. */
+  overhead: 95,
+  perPerson: 16,
+  /** Length of river needed, as a multiple of what it can drift in that time. */
+  margin: 1.1,
+  /** m of its way that are free of bridges, at reputation 0 and at 100. */
+  openSky: 220,
+  openSkyHard: 90,
+  /** m of flying that counts as difficulty 1, and the limits. */
+  usual: 2200,
+  easiest: 0.9,
+  hardest: 1.5,
+
+  /** m to the side at which people can reach the ladder. Wider is easier. */
+  radius: 9,
+  /** m from the helicopter's middle to the water at which the ladder still reaches them. */
+  high: 9,
+  /** m the ladder hangs down; the same as LADDER_BELOW. */
+  ladder: 6,
+  /** m/s against the raft at which somebody can grab the ladder, and s it takes. */
+  still: 3.5,
+  grab: 0.7,
+  /** m above `high`, and s of it with nobody on the ladder, after which it counts as gone. */
+  away: 2,
+  awayFor: 1.5,
+  /** s too high without sinking until the radio says so, and s between lines about coming and going. */
+  hint: 3,
+  chatter: 10,
+  /** s to climb it, at reputation 0 and at 100. This is how long the hover has to last. */
+  climb: 3.5,
+  climbHard: 5.5,
+  /** m/s against the raft, and m above it, at which whoever is on the ladder lets go. */
+  shake: 11,
+  dizzy: 28,
+
+  /** m to the side and up within which the ladder comes down. */
+  ladderNear: 70,
+  ladderUp: 45,
+  /** m of skid clearance at which Shift stops sinking near a raft: the ladder just touches the water. */
+  hover: 4.3,
+  /** m around a raft within which that help is there: more than the ladder's, so nobody who falls behind with Shift held gets wet. */
+  careful: 160,
+  /** m to the side and up within which a helicopter with the ladder out drifts along with the raft… */
+  follow: 16,
+  followUp: 22,
+  /** …and m/s at which it is drawn over it, hands off. 0 leaves lining up to the pilot. */
+  pull: 1.2,
+  /** m to a bridge ahead at which it stops doing so, rather than be carried into it. */
+  mind: 14,
+  /** m/s above which Shift does not land on the bank either, near the raft or within `shore` m of the water with somebody aboard. */
+  landBelow: 3,
+  shore: 40,
+
+  /** m/s². Hardest shove of the rotor wash, for a helicopter `washPeak` m to the side; it reaches `washFar` m further. */
+  wash: 1.6,
+  washPeak: 6,
+  washFar: 12,
+  /** m above the raft at which it is strongest, and at which it is gone. */
+  washLow: 5,
+  washHigh: 22,
+  /** s in which a shove fades, and the m/s it can add. */
+  washFades: 1.6,
+  pushMost: 2.2,
+  /** 1/s. How firmly the current brings it back to its way. */
+  back: 0.12,
+  /** rad/s it turns by itself, and rad/s² the wash adds. */
+  spin: 0.12,
+  washSpin: 0.7,
+  /** m/s of a pass up to which nothing happens and from which waves are highest, and how many m they reach. */
+  calm: 13,
+  wild: 32,
+  waves: 11,
+  /** s of the highest waves that tip it over, and 1/s at which it calms down. One rude pass is a warning, two are too many. */
+  tip: 0.2,
+  settle: 0.015,
+  /** s after the first warning in which it cannot tip, and how far it goes then, 0…1. */
+  mercy: 4,
+  nearly: 0.7,
+
+  /** m to the landing place on the bank: how close counts, from how far it is looked for, and room around it. */
+  bank: 30,
+  bankNear: 25,
+  bankFar: 320,
+  bankRoom: 12,
+  /** s for each person to get out. */
+  getOut: 1.3,
+  /** m/s, and m below the water of their feet. */
+  swim: 2.4,
+  deep: 1.15,
+  /** m ahead of the raft at which a bridge is announced. */
+  lookAhead: 60,
+} as const;
+
+/** How the getaway car and the police drive. They keep to the middle of the road, between the lanes. */
+export const CHASE = {
+  /** m. Half the length and half the width of a car. Wider would no longer fit between the lanes of a quiet street. */
+  half: 2.6,
+  wide: 1.03,
+  /** m from the middle to the axles, which follow the road. */
+  axle: 1.6,
+  /** m/s². */
+  accel: 6,
+  /** m/s². Hardest braking, and the gentler kind before a bend. */
+  brake: 10,
+  ease: 6,
+  /** m/s. Speed limits below this count as this much: nobody flees at a walk. */
+  least: 13,
+  /** m kept to a car in the way, middle to middle, on top of not touching it. */
+  gap: 3,
+  /** m before a junction at which they wait for it. */
+  mouth: 5,
+  /** s ahead that drivers foresee where the others will be. */
+  foresee: 1.3,
+  /** m they move over when there is a car on one side only. */
+  lean: 0.6,
+  /** m to the side at most when it is stuck and squeezes past, and m/s of that. */
+  squeeze: 1.3,
+  slide: 0.8,
+  /** s of standing before they back up, how many m and how fast in m/s. */
+  patience: 1.6,
+  backUp: 7,
+  reverse: 3.5,
+  /** Times it tries that without luck before it scrapes past, and m of overlap it then accepts. */
+  stubborn: 4,
+  scrape: 0.35,
+  /** rad/s of turning round on the spot, which they do when that was no help. */
+  spin: 3.6,
+  /** Roads looked at when the police plan their way. Higher finds longer ways and takes longer. */
+  search: 4000,
+  /** s ahead for which other drivers do not enter a junction in their way. */
+  warn: 2.6,
+} as const;
+
+export const PURSUIT = {
+  /** $ */
+  pay: 800,
+  /** m from the player to the car, at reputation 0 and at 100. */
+  near: 620,
+  far: 1800,
+  farHard: 3000,
+  /** m. Radius of the circle to search. */
+  circle: 230,
+  circleHard: 330,
+  /** m of street needed in it, per metre of its radius. Higher keeps chases in dense parts of town. */
+  streets: 6,
+  /** m inside the edge of the map at which it turns back. */
+  border: 350,
+  /** m of flying that counts as difficulty 1, and the limits. */
+  usual: 1600,
+  easiest: 0.9,
+  hardest: 1.5,
+  /** s to find it, on top of the flying. */
+  overhead: 100,
+  /** s in the circle without finding it after which somebody saw it, and the smallest the circle gets. */
+  hint: 22,
+  smallest: 110,
+
+  /** m through the air at which it is noticed, and at which it is lost again. Higher is easier. */
+  sight: 170,
+  keep: 290,
+  /** rad to either side of the nose within which it is noticed, and m around the helicopter within which the direction does not matter. */
+  cone: 40 * deg,
+  beside: 40,
+  /** The same in front of it, for cars steeply below: the camera turns down to them once they are found. */
+  under: 65,
+  /** m through the air at which it is noticed there. */
+  sightDown: 200,
+  /** rad below the horizon that the picture reaches, seen from the camera so many m behind the helicopter and above it. */
+  below: 34 * deg,
+  camera: 17,
+  cameraUp: 4.5,
+  /** s between looks, s of seeing it that count as noticed, and s behind a building that do not count as lost. */
+  look: 0.1,
+  notice: 0.3,
+  blink: 1.6,
+  /** s to find it again before it is gone, and m around the place it was last seen in which it hides. */
+  grace: 40,
+  graceHard: 26,
+  /** Share of that time left when somebody sees it again and the circle moves there. Higher is easier. */
+  tip: 0.6,
+  lost: 200,
+
+  /** s in sight until it gives up, at reputation 0 and at 100. */
+  follow: 34,
+  followHard: 58,
+  /** Multiple of the speed limit it drives, and m/s at most. The traffic does 0.8 to 1.1. */
+  rush: 1.35,
+  rushHard: 1.6,
+  top: 21,
+  topHard: 27,
+  corner: 1.4,
+  /** m/s when it is nearly out of gas. */
+  limp: 11,
+  /** Shares of that time after which the police cars set off, and places tried for each. */
+  policeAt: [0.15, 0.4],
+  tries: 14,
+  /** The same speeds for the police. */
+  siren: 2.2,
+  sirenTop: 32,
+  sirenCorner: 1.7,
+  /** m they stay behind it, m at which it gives up, and m between it and them when it counts as caught. */
+  tail: 16,
+  close: 42,
+  caught: 13,
+  /** s after which it gives up without any police near, and s they may then still take to arrive. */
+  runsDry: 45,
+  waits: 8,
+  /** s they stand around afterwards before all drive off. */
+  scene: 7,
+  /** m around a helicopter lower than this over the road that they do not enter. Landing in front of the car does stop it. */
+  block: 4,
+  blockLow: 4,
 } as const;

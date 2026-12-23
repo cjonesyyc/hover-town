@@ -77,9 +77,9 @@ export const createEffects = () => {
             const hot = i < 16;
             puff(e.at.x + spread(1.5), e.at.y + spread(1), e.at.z + spread(1.5), spread(7), 2 + rng() * 8, spread(7), 0.7 + rng(), hot ? 2.2 : 0, 0.5 + rng() * 0.7, hot ? 0 : -14, hot ? (rng() < 0.5 ? [255, 176, 64] : [255, 226, 140]) : [58, 54, 52], 1);
           }
-        } else if (e.t === 'splash' || e.t === 'scoop') {
-          // The bucket dips in under the helicopter; a crash is where the helicopter is.
-          const scoop = e.t === 'scoop', x = scoop ? s.bucketX : e.at.x, y = scoop ? s.floor : e.at.y - 1, z = scoop ? s.bucketZ : e.at.z, k = scoop ? 0.6 : 1;
+        } else if (e.t === 'splash' || e.t === 'overboard' || e.t === 'scoop') {
+          // The bucket dips in under the helicopter; a crash is where the helicopter is, a metre up; a raft lies on the water.
+          const scoop = e.t === 'scoop', x = scoop ? s.bucketX : e.at.x, y = scoop ? s.floor : e.t === 'overboard' ? e.at.y : e.at.y - 1, z = scoop ? s.bucketZ : e.at.z, k = scoop ? 0.6 : 1;
           for (let i = 0; i < 44; i++) {
             const a = rng() * 6.283, out = (2 + rng() * 6) * k;
             puff(x + Math.cos(a) * 2 * k, y, z + Math.sin(a) * 2 * k, Math.cos(a) * out, (6 + rng() * 9) * k, Math.sin(a) * out, (0.18 + rng() * 0.35) * k, 0.2 * k, 1 + rng() * 0.8, -15, rng() < 0.6 ? FOAM : [140, 200, 210], 1);

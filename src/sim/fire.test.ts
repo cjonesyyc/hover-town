@@ -127,7 +127,7 @@ describe('a fire call', () => {
     const make = (reputation = 0): Call => {
       const rng = createRng(3);
       for (let i = 0; i < 20000; i++) {
-        const c = fire.offer({ world: street, roads: roadsOf(street), rng, findPrisms: createPrismFinder(street), base: street.places[0]!, heli, earlier: 1, reputation, burning: new Set([3]) }, 1);
+        const c = fire.offer({ world: street, roads: roadsOf(street), rng, findPrisms: createPrismFinder(street), base: street.places[0]!, heli, earlier: 1, reputation, seats: 2, burning: new Set([3]) }, 1);
         if (c) return c;
       }
       throw new Error('no call');
@@ -135,7 +135,7 @@ describe('a fire call', () => {
     const run = (c: Call, seconds: number, water: () => Splash[] = () => []) => {
       const said: string[] = [], events: string[] = [];
       for (let i = 0; i < seconds * 60; i++) {
-        const end = c.step({ heli, events: [], harm: 0, seats: 2, water: water(), board: () => {}, say: (t) => said.push(t), emit: (e) => events.push(e.t) });
+        const end = c.step({ street: { cars: [], later: (car) => car }, people: [], heli, events: [], harm: 0, seats: 2, water: water(), board: () => {}, say: (t) => said.push(t), emit: (e) => events.push(e.t) });
         if (end) return { end, said, events, seconds: i / 60 };
       }
       return { end: null, said, events, seconds };

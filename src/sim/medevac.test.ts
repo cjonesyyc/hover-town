@@ -4,7 +4,7 @@ import { createFakeWorld } from '../contracts/fakeWorld.ts';
 import { createRng } from '../contracts/index.ts';
 import type { Call } from './missions/call.ts';
 import { medevac } from './missions/medevac.ts';
-import { FIRE_LINES, JAM_LINES, LOW_FUEL, MEDEVAC_LINES, UNLOCK_LINES } from './missions/radio.ts';
+import { FIRE_LINES, JAM_LINES, LOW_FUEL, MEDEVAC_LINES, NEW_KIND_LINES, PURSUIT_LINES, RESCUE_LINES, UNLOCK_LINES } from './missions/radio.ts';
 import { roadsOf } from './roads.ts';
 import { call, hop, lines, spotFor, until, waitForCall } from './testMedevac.ts';
 import { count, landscape, pilot } from './testPilot.ts';
@@ -73,10 +73,9 @@ describe('medevac', () => {
       .map((i) => ({ d: Math.hypot(p.last.people[i]! - p.heli.pos.x, p.last.people[i + 2]! - p.heli.pos.z), state: p.last.people[i + 3]! })).filter((q) => q.d < 14).map((q) => q.state);
     expect(nearest()).toContain(Person.stand);
     // Still on the pad when the next call comes: no remark about a landing made before it.
-    const said = lines(p, 'update').length;
     p.fly(45);
     expect(call(p)).toMatchObject({ id: 2, status: 'active' });
-    expect(lines(p, 'update')).toHaveLength(said);
+    expect(p.events.filter((e) => e.t === 'update' && e.mission === 2)).toEqual([]);
   });
 
   it('is lost when nobody comes', () => {
@@ -165,7 +164,7 @@ describe('medevac', () => {
     const make = (fuel = 1): Call => {
       const rng = createRng(5);
       for (let i = 0; i < 5000; i++) {
-        const c = medevac.offer({ world, roads: roadsOf(world), rng, findPrisms: () => [], base, heli: { ...heli, fuel }, earlier: 0, reputation: 0, burning: new Set() }, 1);
+        const c = medevac.offer({ world, roads: roadsOf(world), rng, findPrisms: () => [], base, heli: { ...heli, fuel }, earlier: 0, reputation: 0, seats: 2, burning: new Set() }, 1);
         if (c) return c;
       }
       throw new Error('no call');
@@ -174,7 +173,7 @@ describe('medevac', () => {
       let aboard = 0;
       const said: string[] = [];
       for (let i = 0; i < seconds * 60; i++) {
-        const end = c.step({ heli: { ...heli, ...h }, events: i ? [] : events, harm: i ? 0 : harm, seats, water: [], board: (n) => { aboard += n; }, say: (t) => said.push(t), emit: () => {} });
+        const end = c.step({ street: { cars: [], later: (car) => car }, people: [], heli: { ...heli, ...h }, events: i ? [] : events, harm: i ? 0 : harm, seats, water: [], board: (n) => { aboard += n; }, say: (t) => said.push(t), emit: () => {} });
         if (end) return { end, aboard, said };
       }
       return { end: null, aboard, said };
@@ -217,15 +216,17 @@ it('every radio line is short plain ASCII, with any place name', async () => {
   const real = await loadWorldFromDisk();
   const names = real.places.map((p) => placeName(real, p.pos.x, p.pos.z));
   const longest = names.reduce((a, b) => (a.length >= b.length ? a : b));
-  const all = [MEDEVAC_LINES, FIRE_LINES, { ...JAM_LINES, caused: Object.values(JAM_LINES.caused) }, { LOW_FUEL, UNLOCK_LINES }].flatMap((l) => Object.values(l)).flat() as (string | ((place: string) => string))[];
+  const all = [MEDEVAC_LINES, FIRE_LINES, { ...JAM_LINES, caused: Object.values(JAM_LINES.caused) }, RESCUE_LINES, PURSUIT_LINES, { LOW_FUEL, UNLOCK_LINES, NEW_KIND_LINES }].flatMap((l) => Object.values(l)).flat() as (string | ((place: string, about: never) => string))[];
   for (const line of all) {
-    const text = typeof line === 'string' ? line : line(longest);
+    // What a call is about: how many people, or the longest description of a car.
+    const about = (RESCUE_LINES.call as readonly unknown[]).includes(line) ? 4 : 'yellow pickup';
+    const text = typeof line === 'string' ? line : line(longest, about as never);
     expect(text.length, text).toBeLessThan(60);
     expect(text).toMatch(/^[ -~]+$/);
   }
   // With several calls running the panel puts the place in front of everything but the first line.
   const hospital = real.places.find((p) => p.kind === 'hospital')!.name;
-  for (const { call: _call, ...rest } of [MEDEVAC_LINES, FIRE_LINES, { ...JAM_LINES, caused: [] }]) {
+  for (const { call: _call, ...rest } of [MEDEVAC_LINES, FIRE_LINES, { ...JAM_LINES, caused: [] }, RESCUE_LINES, PURSUIT_LINES]) {
     for (const line of (Object.values(rest).flat() as (string | ((name: string) => string))[])) {
       const text = `${longest}: ${typeof line === 'string' ? line : line(hospital)}`;
       expect(text.length, text).toBeLessThan(60);

@@ -210,6 +210,14 @@ const slipOff = (world: World, near: readonly Prism[], roof: Prism, y: number, x
   return o ? { x: o.x, z: o.z } : { x: 1, z: 0 };
 };
 
+/** Open water, not the foot of the bank: that counts as water on the map but stands out of it. */
+const isWet = (world: World, x: number, z: number, y: number): boolean => {
+  if (world.surfaceAt(x, z) !== Surface.water) return false;
+  const r = GROUND.bankProbe;
+  for (let i = 0; i < 8; i++) if (world.heightAt(x + Math.cos((i * Math.PI) / 4) * r, z + Math.sin((i * Math.PI) / 4) * r) < y - GROUND.bankRise) return false;
+  return true;
+};
+
 /** Keeps the skids on or above ground and roofs. Speed into the surface is lost; speed along it is kept. */
 export const touchDown = (s: FlightState, world: World, near: readonly Prism[], from: Before): Contact | null => {
   const { x, z } = s.pos;
@@ -238,7 +246,7 @@ export const touchDown = (s: FlightState, world: World, near: readonly Prism[], 
   if (down > 0) s.push.up = Math.max(0, s.push.up);
   s.pos.y = floor;
 
-  const kind = roof ? 'roof' : world.surfaceAt(x, z) === Surface.water ? 'water' : 'ground';
+  const kind = roof ? 'roof' : isWet(world, x, z, y) ? 'water' : 'ground';
   let slip: Contact['slip'] = null;
   if (roof) slip = slipOff(world, near, roof, y, x, z);
   if (!slip && normal.y < Math.cos(GROUND.maxSlope)) {

@@ -8,18 +8,19 @@ import { blendSlot, type Spot } from './slots.ts';
 /** Slots beyond this are not drawn. The budget is 300. */
 export const MAX_CARS = 512;
 /** Negative red marks body paint in the shader; the figure is its brightness. */
-const PAINT: Rgb = [-255, 0, 0], SHADE: Rgb = [-185, 0, 0];
+export const PAINT: Rgb = [-255, 0, 0], SHADE: Rgb = [-185, 0, 0];
 const GLASS: Rgb = [46, 62, 78], TYRE: Rgb = [30, 30, 34], LAMP: Rgb = [255, 244, 200], TAIL: Rgb = [214, 36, 30], SIGN: Rgb = [255, 236, 150], BED: Rgb = [58, 56, 56];
 
-/** Colours of 1996: plenty of white, teal, maroon and beige. */
+/** Colours of 1996: plenty of white, teal, maroon and beige. Nothing bright: that is for the car in a pursuit. */
 const PAINTS: readonly Rgb[] = [
-  [236, 234, 226], [236, 234, 226], [184, 188, 192], [52, 54, 62], [190, 34, 38], [32, 116, 122], [38, 62, 128], [122, 28, 44], [206, 186, 142], [42, 92, 60], [222, 160, 40], [110, 116, 126],
+  [236, 234, 226], [236, 234, 226], [184, 188, 192], [52, 54, 62], [136, 62, 56], [32, 104, 110], [46, 62, 104], [98, 46, 56], [206, 186, 142], [58, 88, 68], [178, 146, 96], [110, 116, 126],
 ];
-const TAXI: Rgb = [250, 196, 34];
-const BUSES: readonly Rgb[] = [[232, 226, 208], [196, 74, 46], [54, 112, 156]];
+/** Mint, because a bright yellow car may be the one to look for. */
+const TAXI: Rgb = [146, 208, 188];
+const BUSES: readonly Rgb[] = [[232, 226, 208], [158, 104, 72], [74, 112, 140]];
 
 /** Closed box whose top may be shorter and narrower: half widths, and front and back z, at the bottom and top. Drives towards −Z. */
-const hull = (s: Shape, y0: number, y1: number, bottom: readonly [number, number, number], top: readonly [number, number, number], walls: Rgb, roof: Rgb) => {
+export const hull = (s: Shape, y0: number, y1: number, bottom: readonly [number, number, number], top: readonly [number, number, number], walls: Rgb, roof: Rgb) => {
   const [w0, f0, b0] = bottom, [w1, f1, b1] = top;
   const p = (side: number, high: boolean, back: boolean): Point => (high ? [side * w1, y1, back ? b1 : f1] : [side * w0, y0, back ? b0 : f0]);
   s.face(roof, p(-1, true, true), p(1, true, true), p(1, true, false), p(-1, true, false));
@@ -29,7 +30,7 @@ const hull = (s: Shape, y0: number, y1: number, bottom: readonly [number, number
   s.face(walls, p(-1, false, false), p(-1, false, true), p(-1, true, true), p(-1, true, false));
 };
 /** Wheels, lamps and a dark underside, for a body `l` long and `w` wide. */
-const rolling = (s: Shape, l: number, w: number, lampY: number) => {
+export const rolling = (s: Shape, l: number, w: number, lampY: number) => {
   for (const z of [-0.31, 0.31]) s.box(0, 0.34, z * l, w + 0.08, 0.68, 0.72, TYRE);
   const x = w / 2 - 0.08, f = -l / 2 - 0.01, b = l / 2 + 0.01, h = 0.13;
   for (const [x0, x1] of [[-x, -x + 0.5], [x - 0.5, x]] as const) {
@@ -89,18 +90,18 @@ const REACH = 2, ACROSS = 1.2;
 /** Seconds for a new car to grow to full size. */
 const GROW = 0.4;
 
-interface Batch { mesh: THREE.Mesh<THREE.InstancedBufferGeometry>; place: Float32Array; pose: Float32Array; paint: Float32Array; attributes: THREE.InstancedBufferAttribute[]; count: number }
+interface Batch { mesh: THREE.Mesh<THREE.InstancedBufferGeometry>; place: Float32Array; pose: Float32Array; paint: Float32Array; trim: Float32Array | null; attributes: THREE.InstancedBufferAttribute[]; count: number }
 
-/** All cars: one instanced mesh per shape. Nothing is allocated while updating. */
-export const createCars = (world: World) => {
-  const material = carMaterial();
+/** Cars that lean with the road, `most` at once: one instanced mesh per shape, seen up to `far` metres. Nothing is allocated while updating. */
+export const createFleet = (world: World, material: THREE.Material, shapes: readonly THREE.BufferGeometry[], most: number, far: number, trimmed = false) => {
   const group = new THREE.Group();
-  const batches: Batch[] = CAR_KINDS.map((kind) => {
-    const shape = carShape(kind);
+  const batches: Batch[] = shapes.map((shape) => {
     const g = new THREE.InstancedBufferGeometry();
     for (const name of ['position', 'normal', 'color']) g.setAttribute(name, shape.getAttribute(name));
-    const place = new Float32Array(MAX_CARS * 4), pose = new Float32Array(MAX_CARS * 3), paint = new Float32Array(MAX_CARS * 3);
-    const attributes = ([['place', place, 4], ['pose', pose, 3], ['paint', paint, 3]] as const).map(([name, data, size]) => {
+    const place = new Float32Array(most * 4), pose = new Float32Array(most * 3), paint = new Float32Array(most * 3), trim = trimmed ? new Float32Array(most * 3) : null;
+    const lists: [string, Float32Array, number][] = [['place', place, 4], ['pose', pose, 3], ['paint', paint, 3]];
+    if (trim) lists.push(['trim', trim, 3]);
+    const attributes = lists.map(([name, data, size]) => {
       const a = new THREE.InstancedBufferAttribute(data, size).setUsage(THREE.DynamicDrawUsage);
       g.setAttribute(name, a);
       return a;
@@ -112,30 +113,30 @@ export const createCars = (world: World) => {
     // Before the other see-through things: shadow, rotor and markers go over them.
     mesh.renderOrder = -2;
     group.add(mesh);
-    return { mesh, place, pose, paint, attributes, count: 0 };
+    return { mesh, place, pose, paint, trim, attributes, count: 0 };
   });
-  const kinds = new Uint8Array(MAX_CARS), paints = new Float32Array(MAX_CARS * 3);
-  for (let i = 0; i < MAX_CARS; i++) {
-    const { kind, paint } = carLook(i);
-    kinds[i] = CAR_KINDS.indexOf(kind);
-    for (let c = 0; c < 3; c++) paints[i * 3 + c] = paint[c]! / 255;
-  }
+  const kinds = new Uint8Array(most), paints = new Float32Array(most * 3), trims = new Float32Array(most * 3);
   /** Per slot: last x and z, age in seconds, slope ahead and to the right. */
-  const lastX = new Float32Array(MAX_CARS).fill(NaN), lastY = new Float32Array(MAX_CARS), lastZ = new Float32Array(MAX_CARS);
-  const age = new Float32Array(MAX_CARS), ahead = new Float32Array(MAX_CARS), aside = new Float32Array(MAX_CARS);
+  const lastX = new Float32Array(most).fill(NaN), lastY = new Float32Array(most), lastZ = new Float32Array(most);
+  const age = new Float32Array(most), ahead = new Float32Array(most), aside = new Float32Array(most);
   const spot: Spot = { x: 0, y: 0, z: 0, heading: 0 };
   let started = false;
 
   return {
     group,
+    /** What the car in a slot looks like; `kind` counts the shapes. */
+    look(slot: number, kind: number, paint: Rgb, trim: Rgb = paint): void {
+      kinds[slot] = kind;
+      for (let c = 0; c < 3; c++) { paints[slot * 3 + c] = paint[c]! / 255; trims[slot * 3 + c] = trim[c]! / 255; }
+    },
     /** `cut`: the picture has just jumped, so cars are there at once instead of growing in. */
     update(prev: Float32Array, curr: Float32Array, alpha: number, dt: number, eye: THREE.Vector3, cut: boolean): void {
       const settled = cut || !started;
       started = true;
       for (const b of batches) b.count = 0;
-      const ease = 1 - Math.exp(-dt / 0.15), far = CARS_FADE[1] * CARS_FADE[1];
-      const slots = Math.min(MAX_CARS, Math.floor(curr.length / CAR_STRIDE));
-      for (let i = 0; i < MAX_CARS; i++) {
+      const ease = 1 - Math.exp(-dt / 0.15);
+      const slots = Math.min(most, Math.floor(curr.length / CAR_STRIDE));
+      for (let i = 0; i < most; i++) {
         if (i >= slots || !blendSlot(prev, curr, i * CAR_STRIDE, alpha, spot)) { lastX[i] = NaN; continue; }
         const { x, y, z, heading } = spot;
         const sin = Math.sin(heading), cos = Math.cos(heading);
@@ -143,7 +144,7 @@ export const createCars = (world: World) => {
         const fresh = !(moved <= JUMP * JUMP);
         age[i] = fresh ? (settled ? GROW : 0) : Math.min(GROW, age[i]! + dt);
         const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
-        if (dx * dx + dy * dy + dz * dz > far) { lastX[i] = x; lastY[i] = y; lastZ[i] = z; continue; }
+        if (dx * dx + dy * dy + dz * dz > far * far) { lastX[i] = x; lastY[i] = y; lastZ[i] = z; continue; }
 
         const ground = world.heightAt(x, z);
         let front = ahead[i]!, right = 0;
@@ -163,6 +164,7 @@ export const createCars = (world: World) => {
         b.place[n * 4] = x; b.place[n * 4 + 1] = y + LIFT; b.place[n * 4 + 2] = z; b.place[n * 4 + 3] = heading;
         b.pose[n * 3] = ahead[i]!; b.pose[n * 3 + 1] = aside[i]!; b.pose[n * 3 + 2] = age[i]! / GROW;
         b.paint[n * 3] = paints[i * 3]!; b.paint[n * 3 + 1] = paints[i * 3 + 1]!; b.paint[n * 3 + 2] = paints[i * 3 + 2]!;
+        if (b.trim) { b.trim[n * 3] = trims[i * 3]!; b.trim[n * 3 + 1] = trims[i * 3 + 1]!; b.trim[n * 3 + 2] = trims[i * 3 + 2]!; }
       }
       for (const b of batches) {
         b.mesh.geometry.instanceCount = b.count;
@@ -172,4 +174,11 @@ export const createCars = (world: World) => {
     },
     dispose(): void { for (const b of batches) b.mesh.geometry.dispose(); material.dispose(); },
   };
+};
+
+/** The ordinary traffic. */
+export const createCars = (world: World) => {
+  const fleet = createFleet(world, carMaterial(), CAR_KINDS.map(carShape), MAX_CARS, CARS_FADE[1]);
+  for (let i = 0; i < MAX_CARS; i++) { const { kind, paint } = carLook(i); fleet.look(i, CAR_KINDS.indexOf(kind), paint); }
+  return fleet;
 };

@@ -47,6 +47,10 @@ export interface Roads {
   blocked: ReadonlySet<number>;
   /** Left lanes closed because the street's other direction is mapped on top of them. */
   crowded: ReadonlySet<number>;
+  /** The middle of a road in one direction, for cars that drive between the lanes. Its `limit` is for the bends only. Null where nothing fits through or no way leads on. */
+  middle(way: number): Lane | null;
+  /** Where such a car can go from the end of that road; the `lane.way` of each is the next road. */
+  exits(way: number): readonly Turn[];
   lanes(way: number): number;
   classOf(way: number): RoadClass;
   /** Height of the ground or of the path's own bridge. */
@@ -265,10 +269,13 @@ const build = (world: World): Roads => {
   };
 
   const shut = new Uint8Array(edges.length * 4).fill(1);
+  /** What stands close to each road, if anything. */
+  const beside = new Map<number, Prism[]>();
   const blocked = new Set<number>(), crowded = new Set<number>();
   edges.forEach((e, i) => {
     if (e.cls === 'path' || tiny(i * 2)) return;
     const solid = solidNear(e.pts, ROAD.laneOffset[e.cls] + 1);
+    if (solid.length) beside.set(i, solid);
     for (const way of e.oneWay ? [i * 2] : [i * 2, i * 2 + 1]) for (let l = 0; l < laneCount(way); l++) {
       const id = way * 2 + l;
       shut[id] = 0;
@@ -325,16 +332,17 @@ const build = (world: World): Roads => {
   const turnOf = (from: number, to: number): Turn => {
     const key = from * edges.length * 4 + to;
     let turn = turnCache.get(key);
-    if (turn) return turn;
-    const a = laneOf(from).path, lane = laneOf(to), here = along(a, a.length), there = along(lane.path, 0);
+    if (!turn) turnCache.set(key, turn = bend(laneOf(from), laneOf(to)));
+    return turn;
+  };
+  const bend = ({ id: from, path: a }: Lane, lane: Lane): Turn => {
+    const here = along(a, a.length), there = along(lane.path, 0);
     const path = curve(here, there, heightAt(here), heightAt(there), a.y !== null || lane.path.y !== null);
     const angle = angleBetween(here, there);
-    turn = {
+    return {
       from, lane, path, angle, right: here.ux * there.uz - here.uz * there.ux > 0,
       limit: cornerSpeed(angle, path.length), junction: root(end(from >> 1)),
     };
-    turnCache.set(key, turn);
-    return turn;
   };
   // The ways from lane to lane, without those that cut through a corner of a building.
   const next: number[][] = [];
@@ -352,6 +360,31 @@ const build = (world: World): Roads => {
     changed = false;
     for (let id = shut.length - 1; id >= 0; id--) if (!shut[id] && next[id]!.every((to) => shut[to])) { shut[id] = 1; changed = true; }
   }
+
+  // The same for cars that keep to the middle: worked out when first asked, and for the whole map at once.
+  let middles: { lanes: (Lane | null)[]; exits: Turn[][] } | null = null;
+  const inMiddle = () => {
+    if (middles) return middles;
+    const lanes = Array.from({ length: edges.length * 2 }, (_, way): Lane | null => {
+      const e = edgeOf(way);
+      if (e.cls === 'path' || e.cls === 'lane' || tiny(way) || (e.oneWay && way % 2) || shut[way * 2]) return null;
+      const path = besideRoad(e, way % 2 === 1, 0, setback[start(way)]!, setback[end(way)]!), solid = beside.get(way >> 1);
+      if (solid && hits(path, solid)) return null;
+      return { id: way * 2, way, path, limit: bendLimit(path), stop: path.length, clear: 0 };
+    });
+    const exits = lanes.map((lane, way) => (!lane ? [] : onwards(way).flatMap((to) => {
+      if (!lanes[to]) return [];
+      const turn = bend(lane, lanes[to]), n = end(way);
+      let solid = cornered.get(n);
+      if (!solid) cornered.set(n, solid = solidNear([nodes[n * 2]!, nodes[n * 2 + 1]!], ROAD.corner));
+      return solid.length && hits(turn.path, solid) ? [] : [turn];
+    })));
+    for (let changed = true; changed;) {
+      changed = false;
+      lanes.forEach((lane, way) => { if (lane && exits[way]!.every((t) => !lanes[t.lane.way])) { lanes[way] = null; changed = true; } });
+    }
+    return middles = { lanes, exits: exits.map((list, way) => (lanes[way] ? list.filter((t) => lanes[t.lane.way]) : [])) };
+  };
 
   const cells = new Map<number, { spots: RoadSpot[]; busy: number; street: number }>();
   edges.forEach((e, edge) => {
@@ -411,6 +444,8 @@ const build = (world: World): Roads => {
       return list;
     },
     open: (id) => !shut[id],
+    middle: (way) => inMiddle().lanes[way]!,
+    exits: (way) => inMiddle().exits[way]!,
     lanes: laneCount,
     classOf: (way) => edgeOf(way).cls,
     cover: (path, s) => {

@@ -47,6 +47,8 @@ const steepness = (above: number): number => {
 export interface ChaseTarget { x: number; y: number; z: number; heading: number; speed: number; climb: number; above: number;
   /** Metres to where the current call wants the helicopter, seen from above. */
   goal?: number;
+  /** That place is a moving car: keep it in the picture at any speed. */
+  follow?: boolean;
   /** 0…1: how far the bucket hangs out. The camera then backs off and looks lower, to keep it in the picture. */
   hang?: number;
 }
@@ -95,7 +97,7 @@ export const createChase = (world: World, obstacles: Obstacles) => {
       const slow = 1 - clamp01((t.speed - 8) / 20), up = clamp01(t.above / 3);
       const sinking = clamp01((falling - 0.5) / 0.5) * (0.2 + 0.8 * slow);
       const low = 0.6 * slow * up * (1 - clamp01((t.above - 12) / 16));
-      const nearby = slow * up * (1 - clamp01(((t.goal ?? Infinity) - 40) / 30)) * (1 - clamp01((t.above - 80) / 40));
+      const nearby = t.follow ? (0.6 + (0.1 + 0.3 * slow) * (1 - clamp01(((t.goal ?? Infinity) - 15) / 30))) * up * (1 - clamp01(((t.goal ?? Infinity) - 50) / 70)) : slow * up * (1 - clamp01(((t.goal ?? Infinity) - 40) / 30)) * (1 - clamp01((t.above - 80) / 40));
       const wantDown = Math.max(sinking * up, low, nearby) * (1 - opening);
       down = started ? follow(down, wantDown, wantDown > down ? 0.35 : 1, dt) : wantDown;
       height = follow(height, t.above, 0.5, dt);

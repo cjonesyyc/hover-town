@@ -1,5 +1,5 @@
-import { BUCKET_BELOW, LANDING, type GameEvent, type Mission, type Snapshot, type Vec3, type World } from '../contracts/index.ts';
-import { callInWords, compass, drawCard, showDistance, WATER, waterFirst, whichCall, type Situation } from './call.ts';
+import { BUCKET_BELOW, LADDER_BELOW, LANDING, Person, PERSON_STRIDE, type GameEvent, type Mission, type Snapshot, type Vec3, type World } from '../contracts/index.ts';
+import { callInWords, compass, drawCard, isSearch, showDistance, underBridge, WATER, waterFirst, whichCall, type Situation } from './call.ts';
 import { GLYPH, plain, textWidth } from './font.ts';
 import { AMBER, createPen, DIM, EDGE, FACE, GREEN, INK, LCD, PALE, SOFT, WHITE } from './pen.ts';
 import { createChange, createRiver } from './river.ts';
@@ -7,7 +7,7 @@ import { COLUMN, drawShop, shopHeight, shopInWords, type Answer } from './shop.t
 import { createPointer, isBehind, type Area, type Bearing } from './pointer.ts';
 import { bakeMap, drawRadar } from './radar.ts';
 import { createScope, type Box } from './scope.ts';
-import { createRadio } from './radio.ts';
+import { createRadio, wrap } from './radio.ts';
 
 /** Smallest screen across, in interface pixels: narrower windows get smaller letters. */
 const MIN_WIDTH = 270;
@@ -32,7 +32,7 @@ const HEAVY_DAMAGE = 70;
 const GAUGE_TOP = 30;
 /** km/h over the water above which the gauge asks for less: nobody fills a bucket at that speed. */
 const FAST = 70;
-const RADAR_FAR = 16, RADAR_NEAR = 4;
+const RADAR_FAR = 16, RADAR_NEAR = 4, RADAR_CAR = 8;
 
 /** Warnings in order of urgency, in words so they never depend on colour. */
 export const warnings = ({ fuel, damage, wrecked }: Pick<Snapshot['heli'], 'fuel' | 'damage' | 'wrecked'>): string[] => {
@@ -86,7 +86,25 @@ export const createHud = (root: HTMLElement, world: World) => {
   const earned = createChange(NEWS), famed = createChange(NEWS);
   const river = createRiver(world);
   let answer: Answer | null = null, answered = -Infinity;
-  const situation: Situation = { pos: { x: 0, y: 0, z: 0 }, water: 0, pouring: false, shouting: false, filling: false, overWater: false, blind: false, river: null };
+  const situation: Situation = { pos: { x: 0, y: 0, z: 0 }, water: 0, pouring: false, shouting: false, filling: false, overWater: false, blind: false, river: null, heading: 0, aboard: 0, waiting: 0, gap: 0, climbing: false, covered: false, lost: false };
+  /** Metres from a raft's middle within which people belong to it, the ladder above included. */
+  const ON_RAFT = 12;
+  /** Tick at which somebody was last on the ladder, and how long that counts: until the next one has a hand on it. */
+  let climbed = -Infinity;
+  const NEXT_UP = 60;
+  const countRaft = (snap: Snapshot, call: Mission) => {
+    let there = 0;
+    const { people } = snap, { x, z } = call.target;
+    for (let i = 0; i < people.length; i += PERSON_STRIDE) if ((people[i + 3] === Person.sit || people[i + 3] === Person.climb) && Math.hypot(people[i]! - x, people[i + 2]! - z) < ON_RAFT) {
+      there++;
+      if (people[i + 3] === Person.climb) climbed = snap.tick;
+    }
+    situation.climbing = Math.abs(snap.tick - climbed) < NEXT_UP;
+    situation.covered = underBridge(world.decksNear(x, z, 1), call.target, snap.heli.pos);
+    situation.waiting = there;
+    situation.aboard = snap.heli.passengers;
+    situation.gap = snap.heli.pos.y - LADDER_BELOW - call.target.y;
+  };
   /** Where to fill the bucket, while it is empty: shown on the maps, and the marker points there. The same object as long as the place is the same. */
   let dip: Vec3 | null = null;
   const spot: Vec3 = { x: 0, y: 0, z: 0 };
@@ -109,7 +127,7 @@ export const createHud = (root: HTMLElement, world: World) => {
   };
   /** Money above the stars in the bottom right corner. A change shows for a while in place of the sum. `named` = say what the stars are. */
   const purse = (sum: string, cash: number, reputation: number, fame: number, named: boolean) => {
-    const news = fame ? `REPUTATION ${signed(fame)}` : named ? 'REPUTATION' : '';
+    const news = fame ? `${fame > 0 && Math.floor(reputation / 20) > Math.floor((reputation - fame) / 20) ? 'NEW STAR! ' : ''}REPUTATION ${signed(fame)}` : named ? 'REPUTATION' : '';
     const starry = fame ? 0 : 43 + (named ? 5 : 0), w = Math.max(textWidth(sum), (news ? textWidth(news) : 0) + starry) + 8, x = W - EDGES - w, y = H - EDGES - 24;
     glass(x, y, w, 24);
     text(sum, x + w - 4 - textWidth(sum), y + 3, cash < 0 ? AMBER : GREEN);
@@ -153,6 +171,17 @@ export const createHud = (root: HTMLElement, world: World) => {
     const bottom = gap > 0 ? gaugeRow(gap, zero, tall) : zero + Math.min(8, Math.round(3 - gap * 3));
     for (let i = 0; i < 7; i++) rect(x + 27 + Math.floor(i / 3), bottom - 7 + i, 9 - 2 * Math.floor(i / 3), 1, AMBER);
   };
+  /** Over a raft: how far the end of the ladder is from it. */
+  const ladderGauge = (gap: number, above: number, off: boolean, climbing: boolean) => {
+    const low = above < 1.5, word = low ? 'TOO LOW' : climbing ? 'HOLD' : off ? 'GO OVER' : gap > 0 ? 'LOWER' : 'HOLD', tall = 36;
+    const { x, zero } = gauge(`${Math.max(0, gap).toFixed(1)} M`, word, low, tall);
+    rect(x + 18, zero, 22, 9, '#2f7f9a');
+    rect(x + 24, zero - 2, 14, 4, '#ffd618');
+    const end = gap > 0 ? gaugeRow(gap, zero, tall) - 2 : zero - 2;
+    for (const at of [27, 33]) rect(x + at, y0(zero, tall), 1, Math.max(2, end - y0(zero, tall)), WHITE);
+    for (let y = y0(zero, tall) + 2; y < end; y += 4) rect(x + 27, y, 7, 1, AMBER);
+  };
+  const y0 = (zero: number, tall: number) => zero - tall;
   const landingGauge = (above: number, down: number, grounded: boolean) => {
     const word = grounded ? 'LANDED' : landingWord(down), tall = 44;
     const { x, zero } = gauge(grounded ? '0.0' : `${down < 0 ? '↑' : '↓'}${Math.abs(down).toFixed(1)}`, word, word === 'HARD' || word === 'DANGER', tall);
@@ -171,7 +200,7 @@ export const createHud = (root: HTMLElement, world: World) => {
     const goal = call?.status === 'active' ? call : null;
     const to = dip ?? goal?.target;
     const reach = to ? Math.hypot(to.x - heli.pos.x, to.z - heli.pos.z) : Infinity;
-    zoom = reach < (zoom === RADAR_FAR ? 75 : 95) ? RADAR_NEAR : RADAR_FAR;
+    zoom = goal?.type === 'pursuit' && !dip ? (isSearch(goal) ? RADAR_FAR : RADAR_CAR) : reach < (zoom === RADAR_FAR ? 75 : 95) ? RADAR_NEAR : RADAR_FAR;
 
     const speed = Math.round(Math.hypot(heli.vel.x, heli.vel.z) * 3.6), degrees = Math.round((heli.heading * 180) / Math.PI) % 360;
     // Speed, height and heading on one line; below it only the bars that say something now.
@@ -194,7 +223,9 @@ export const createHud = (root: HTMLElement, world: World) => {
     const line = radio.at(snap.tick);
     // New lines start inverted, to catch the eye.
     const flash = !!line?.dispatcher && snap.tick - line.shown < 24;
-    const shown = line ? line.lines : snap.tick < LEARNING ? snap.tick % 600 < 400 ? HINTS : KEYS : [];
+    // Lines are split when they come in; a window made narrower since then needs them shorter.
+    const said = line && line.lines.some((l) => l.length > cols()) ? wrap(line.lines.join(' '), cols()) : line?.lines;
+    const shown = said ?? (snap.tick < LEARNING ? snap.tick % 600 < 400 ? HINTS : KEYS : []);
     if (shown.length) {
       const w = Math.max(...shown.map((s) => textWidth(s))) + 10, h = shown.length * 10 + 3, top = H - lineUp - h;
       glass(Math.round(W / 2 - w / 2), top, w, h, flash ? GREEN : undefined);
@@ -205,6 +236,7 @@ export const createHud = (root: HTMLElement, world: World) => {
     const landing = !showMap && !shop && (above < GAUGE_TOP || looking) && !heli.wrecked;
     if (landing) {
       if (heli.bucket && situation.overWater) dipGauge(heli.pos.y - BUCKET_BELOW - world.heightAt(heli.pos.x, heli.pos.z), heli.water, situation.filling, speed > FAST);
+      else if (heli.ladder && goal?.type === 'rescue' && (goal.stage === 'reach' || goal.stage === 'board') && reach < 40 && !situation.covered) ladderGauge(situation.gap ?? 0, above, reach > goal.radius, goal.stage === 'board' && !!situation.climbing);
       else landingGauge(above, -heli.vel.y, heli.grounded);
     }
     // The shop keeps to the left edge, or in narrow windows right under the call, so the pad stays in view.
@@ -236,7 +268,7 @@ export const createHud = (root: HTMLElement, world: World) => {
       // Below the call and any warnings.
       const head = card + (alarms.length ? 8 + alarms.length * 11 : 0);
       const cell = Math.max((maxX - minX) / Math.min(W - shopWide - 32, 420), (maxZ - minZ) / Math.min(foot() - 34 - head, 280));
-      const legend = dip ? 'N ↑  B BASE  W WATER  ! CALL' : 'N ↑  B BASE  H HOSPITAL  ! CALL';
+      const legend = goal && isSearch(goal) ? 'N ↑  B BASE  ? SEARCH HERE' : dip ? 'N ↑  B BASE  W WATER  ! CALL' : 'N ↑  B BASE  H HOSPITAL  ! CALL';
       const iw = Math.max(textWidth(legend) + 2, Math.round((maxX - minX) / cell)), ih = Math.round((maxZ - minZ) / cell);
       const mx = Math.floor(middle - iw / 2 - 4), my = head + Math.floor((foot() - head - ih - 18) / 2);
       bevel(mx, my, iw + 8, ih + 18, true, FACE);
@@ -285,7 +317,7 @@ export const createHud = (root: HTMLElement, world: World) => {
     get goal(): Vec3 | null { return dip; },
     toggleMap(): void { mapOpen = !mapOpen; drawn = -Infinity; },
     /** `above` is the height of the skids over whatever is below; `bearing` is where the camera sees `call`, the one to show. */
-    update(snap: Snapshot, above: number, events: readonly GameEvent[], bearing: Bearing, call: Mission | null, lookDown = false, overWater = false, cockpit = false): void {
+    update(snap: Snapshot, above: number, events: readonly GameEvent[], bearing: Bearing, call: Mission | null, lookDown = false, overWater = false, cockpit = false, lost = false): void {
       calls = snap.missions;
       const { heli } = snap, chosen = call ? call.id : NaN;
       if (heli.water > water + 1e-6) risen = snap.tick;
@@ -293,6 +325,7 @@ export const createHud = (root: HTMLElement, world: World) => {
       situation.pos = heli.pos; situation.water = heli.water; situation.pouring = heli.pouring; situation.shouting = heli.shouting;
       situation.filling = snap.tick - risen < 15 && heli.water < 0.995;
       situation.overWater = overWater; situation.blind = cockpit && !lookDown;
+      situation.heading = heli.heading; situation.lost = lost;
       // The map would hide the very thing the pilot wants to see.
       if (lookDown !== looking) { looking = lookDown; drawn = -Infinity; }
       if (events.length) {
@@ -302,13 +335,14 @@ export const createHud = (root: HTMLElement, world: World) => {
         drawn = -Infinity;
       }
       // Mostly behind, so turning round beats turning a little.
-      const m = Math.round(bearing.distance / 5), way = bearing.drop > bearing.distance ? 'BELOW ' : isBehind(bearing) ? 'BEHIND ' : '';
-      if (m !== metres || way !== side || !!dip !== wet) { metres = m; side = way; wet = !!dip; far = `${wet ? 'WATER ' : ''}${side}${showDistance(bearing.distance)}`; }
+      const m = Math.round(bearing.distance / 5), way = !bearing.moving && bearing.drop > bearing.distance ? 'BELOW ' : isBehind(bearing) ? 'BEHIND ' : '';
+      if (m !== metres || way !== side || !!dip !== wet) { metres = m; side = way; wet = !!dip; far = `${wet ? 'WATER ' : call && isSearch(call) && !side ? 'CIRCLE ' : ''}${side}${showDistance(bearing.distance)}`; }
       pointer.update(bearing, far, W, H, (shopWide + W) / 2, H / 2, area, mapOpen && !looking, wet ? WATER : undefined);
       // Twenty times a second is plenty for figures.
       if (Math.abs(snap.tick - drawn) < 3) { drawMaps(snap, chosen); return; }
       drawn = snap.tick;
       situation.river = call?.type === 'fire' && call.status === 'active' ? river(heli.pos.x, heli.pos.z, call.target.x, call.target.z) : null;
+      if (call?.type === 'rescue' && call.status === 'active' && call.stage !== 'deliver' && call.stage !== 'unload') countRaft(snap, call);
       const first = waterFirst(situation);
       if (first && (first.x !== spot.x || first.z !== spot.z)) { spot.x = first.x; spot.z = first.z; spot.y = world.heightAt(first.x, first.z); }
       dip = first ? spot : null;

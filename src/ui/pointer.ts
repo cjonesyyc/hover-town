@@ -20,6 +20,8 @@ export interface Bearing {
   drop: number;
   /** Top of the cockpit's instruments below the middle of the view, as a share of half the picture; 0 outside. The arrow stays above it. */
   dash: number;
+  /** It drives about, so it is pointed out all the time, even from close by. */
+  moving?: boolean;
 }
 export interface Area { left: number; top: number; right: number; bottom: number }
 export interface Place { x: number; y: number; /** 0…15 sixteenths of a turn, clockwise from up. */ turn: number; seen: boolean }
@@ -110,7 +112,7 @@ export const createPointer = (root: HTMLElement) => {
       if (b.on) placePointer(b, W, H, cx, cy, area, place, Math.max(HALF_W, textWidth(label) / 2 + 4));
       // Close by and just under the picture, an arrow would only cover the landing circle coming into view.
       const under = b.ahead && Math.abs(b.x) < 1 && b.y < 0 && b.y > -1.5;
-      const show = b.on && !covered && b.distance > (place.seen || under ? CLOSE : HERE);
+      const show = b.on && !covered && (b.moving || b.distance > (place.seen || under ? CLOSE : HERE));
       if (show !== shown) { shown = show; canvas.style.visibility = show ? 'visible' : 'hidden'; }
       if (!show) return;
       if (place.turn !== drawnTurn || label !== drawnText || place.seen !== drawnSeen) {

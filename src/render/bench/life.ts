@@ -76,6 +76,48 @@ const FIRES: Record<string, Case> = {
   'calls-second': { follow: 'chase', heli, cars: 200, mission: far, others: [{ ...fireCall, stage: 'reach' }, { x: 100, z: -940, type: 'jam', radius: 40 }], fires: burn(0.8), next: 1, wind },
   'calls-map': { follow: 'chase', heli, cars: 200, mission: far, others: [{ ...fireCall, stage: 'reach' }, { x: 100, z: -940, type: 'jam', radius: 40 }], fires: burn(0.8), next: 1, wind, map: true },
 };
+/** A raft on the Bow, and streets for a chase. */
+const BOW = { x: 320, z: -800 }, TOWN = { x: -660, z: 420 };
+const raftCall: Setup['mission'] = { ...BOW, type: 'rescue', radius: 8, place: 'Downtown', timeLeft: 140, timeLimit: 240 };
+const RAFT: Pick<Case, 'raft' | 'cars' | 'wind'> = { raft: { ...BOW, sitting: 3, speed: 1.5, heading: 1.2 }, cars: 100, wind };
+const HOVER: Case = { ...RAFT, follow: 'chase', heli: { x: 320.5, up: 4.6, z: -801, heading: 0.4 }, mission: raftCall, more: { ladder: true }, raft: { ...BOW, sitting: 3, heading: 1.2 } };
+const CLIMB: Case = { ...HOVER, raft: { ...BOW, sitting: 2, climbing: 1, heading: 1.2 }, mission: { ...raftCall, stage: 'board', progress: 0.4 }, more: { ladder: true, passengers: 1 } };
+/** Water under a bridge near the base. */
+const SPAN = { x: 801, z: -592 };
+const RED: NonNullable<Setup['chase']>['cars'] = [{ kind: 'getaway', body: 'van', color: 'red' }];
+const COPS: NonNullable<Setup['chase']>['cars'] = [...RED, { kind: 'police', body: 'car', color: 'white' }, { kind: 'police', body: 'car', color: 'white' }];
+const carCall: Setup['mission'] = { x: TOWN.x + 90, z: TOWN.z - 60, type: 'pursuit', radius: 300, clue: 'red van', place: 'Beltline', timeLeft: 150, timeLimit: 240 };
+const FIND: Case = { follow: 'chase', heli: { x: TOWN.x - 60, up: 80, z: TOWN.z + 160, heading: 0.3 }, cars: 300, chase: { ...TOWN, cars: RED }, mission: carCall };
+const TAIL: Case = { ...FIND, heli: { ...FIND.heli, up: 60, heading: 0 }, chase: { ...TOWN, cars: COPS, over: 55 }, mission: { ...carCall, stage: 'work', progress: 0.6 } };
+const M5_SIZES: [string, [number, number]][] = [['1512', [1512, 860]], ['1280', [1280, 720]], ['700', [700, 900]]];
+/** Every stage in the chase view, the cockpit and looking down. */
+const threeWays = (name: string, c: Case): [string, Case][] => M5_SIZES.flatMap(([label, size]) => [
+  [`${name}-${label}`, { ...c, size }], [`${name}-${label}-cockpit`, { ...c, size, follow: 'cockpit' }], [`${name}-${label}-v`, { ...c, size, down: true }],
+] as [string, Case][]);
+const lineUp = (kind: 'getaway' | 'police'): NonNullable<Setup['chase']>['cars'] => (['car', 'van', 'pickup'] as const).map((body, i) => ({ kind, body, color: (['yellow', 'red', 'blue'] as const)[i]! }));
+const M5: Record<string, Case> = {
+  'raft-near': { cam: at(BOW.x + 7, 12, BOW.z + 8, BOW.x, 4, BOW.z), ...RAFT, raft: { ...BOW, sitting: 4 }, heli: { ...heli, x: 350, z: -800, up: 12 } },
+  'raft-300': { cam: at(BOW.x + 150, 115, BOW.z + 240, BOW.x, 4, BOW.z), ...RAFT, heli: { ...heli, x: 330, z: -950, up: 60 } },
+  'cars-near': { cam: at(TOWN.x + 32, 17, TOWN.z - 42, TOWN.x + 37, 9, TOWN.z - 60), heli: { ...heli, x: TOWN.x + 60, z: TOWN.z, up: 40 }, cars: 60, reach: 100, chase: { x: TOWN.x + 25, z: TOWN.z - 60, row: true, cars: [...lineUp('getaway'), ...lineUp('police')] } },
+  'cars-200': { cam: at(TOWN.x + 80, 160, TOWN.z + 130, TOWN.x, 8, TOWN.z), heli: { ...heli, x: TOWN.x + 100, z: TOWN.z, up: 90 }, cars: 300, reach: 250, chase: { ...TOWN, cars: COPS } },
+  ...Object.fromEntries(threeWays('r1-reach', { ...RAFT, follow: 'chase', heli: { x: 350, up: 60, z: -560, heading: 6.2 }, mission: raftCall })),
+  ...Object.fromEntries(threeWays('r2-near', { ...HOVER, heli: { x: 312, up: 9, z: -786, heading: 0.4 } })),
+  ...Object.fromEntries(threeWays('r3-over', { ...HOVER, heli: { ...HOVER.heli, up: 8 } })),
+  ...Object.fromEntries(threeWays('r4-board', CLIMB)),
+  // Boarding, with nobody on the ladder: too high, off to the side, and the raft gone under a bridge.
+  ...Object.fromEntries(threeWays('r7-high', { ...CLIMB, raft: { ...BOW, sitting: 2, heading: 1.2 }, heli: { ...HOVER.heli, up: 14 } })),
+  ...Object.fromEntries(threeWays('r7-aside', { ...CLIMB, raft: { ...BOW, sitting: 2, heading: 1.2 }, heli: { ...HOVER.heli, x: 306, up: 8 } })),
+  ...Object.fromEntries(threeWays('r7-bridge', { ...CLIMB, raft: { ...SPAN, sitting: 2, heading: 1.2 }, mission: { ...CLIMB.mission!, ...SPAN }, heli: { ...SPAN, up: 14, heading: 0.4 } })),
+  'r7-overboard': { ...HOVER, frames: 16, events: [{ t: 'overboard', at: { ...BOW, y: 0 } }] },
+  ...Object.fromEntries(threeWays('r5-bank', { ...RAFT, raft: { ...BOW, sitting: 0 }, follow: 'chase', heli: { x: 320, up: 30, z: -810, heading: 2.6 }, mission: { ...raftCall, x: 350, z: -725, stage: 'deliver', radius: 20 }, more: { passengers: 2 } })),
+  ...Object.fromEntries(threeWays('p1-far', { ...FIND, heli: { x: TOWN.x + 700, up: 120, z: TOWN.z + 500, heading: 5.2 } })),
+  ...Object.fromEntries(threeWays('p2-search', FIND)),
+  ...Object.fromEntries(threeWays('p3-follow', TAIL)),
+  ...Object.fromEntries(threeWays('p4-lost', { ...FIND, mission: { ...carCall, x: TOWN.x, z: TOWN.z, progress: 0.6, radius: 220 } })),
+  'p2-map-1280': { ...FIND, map: true }, 'p3-map-1280': { ...TAIL, map: true }, 'r1-map-700': { ...RAFT, follow: 'chase', heli: { x: 350, up: 60, z: -560, heading: 6.2 }, mission: raftCall, map: true, size: [700, 900] },
+  'r6-won': { ...RAFT, raft: { ...BOW, sitting: 0 }, follow: 'chase', heli: { x: 350, up: 0, z: -725, heading: 2 }, mission: { ...raftCall, status: 'won' } },
+  'p5-lost-end': { ...FIND, mission: { ...carCall, status: 'lost' } },
+};
 const CASES: Record<string, Case> = {
   'traffic-above': { cam: at(240, 125, -700, 90, 0, -930), heli, cars: 300 },
   'traffic-street': { cam: at(-651, 13, -500, -663, 7, -560), heli, cars: 300, reach: 260 },
@@ -107,6 +149,7 @@ const CASES: Record<string, Case> = {
   map: { follow: 'chase', heli, cars: 200, crowd, mission: call, map: true },
   'narrow-map': { size: [700, 900], follow: 'chase', heli, cars: 200, crowd, mission: far, map: true },
   ...FIRES,
+  ...M5,
   ...WET,
 };
 const glide = (cars: number): Setup[] => [
@@ -115,7 +158,23 @@ const glide = (cars: number): Setup[] => [
 const MOVES: [number, number, number][] = [[-0.4, 0, 0], [0, 0.17, 0], [-0.4, 0, 0]];
 
 await mkdir('artifacts', { recursive: true });
-const server = await createServer({ server: { port: 0, host: '127.0.0.1', hmr: false }, logLevel: 'warn' });
+// Notes where the interface draws its panels, to find any that overlap or leave the window.
+const NOTES: [string, string, string][] = [
+  ['/src/ui/pen.ts', "tint = 'rgba(14,22,20,0.6)'): void => rect(x, y, w, h, tint),", "tint = 'rgba(14,22,20,0.6)'): void => { (globalThis as any).__boxes.push([x, y, w, h]); rect(x, y, w, h, tint); },"],
+  ['/src/ui/hud.ts', 'ctx.clearRect(0, 0, W, H);', 'ctx.clearRect(0, 0, W, H); (globalThis as any).__boxes = [[EDGES, H - EDGES - RADAR_H - 2, RADAR_W + 2, RADAR_H + 2]];'],
+];
+const server = await createServer({
+  server: { port: 0, host: '127.0.0.1', hmr: false }, logLevel: 'warn',
+  plugins: [{ name: 'panels', enforce: 'pre', transform: (code, id) => { const mine = NOTES.filter(([file]) => id.endsWith(file)); if (!mine.length) return null; for (const [, from] of mine) if (!code.includes(from)) throw new Error(`not found: ${from}`); return mine.reduce((c, [, from, to]) => c.replace(from, to), code); } }],
+});
+const clashes = (page: Page): Promise<string[]> => page.evaluate(() => {
+  const main = document.querySelector('canvas[role=img]') as HTMLCanvasElement, boxes = (globalThis as unknown as { __boxes: number[][] }).__boxes, bad: string[] = [];
+  boxes.forEach(([x = 0, y = 0, w = 0, h = 0], i) => {
+    if (x < 0 || y < 0 || x + w > main.width || y + h > main.height) bad.push(`panel ${[x, y, w, h]} leaves ${main.width}x${main.height}`);
+    for (const [a = 0, b = 0, c = 0, d = 0] of boxes.slice(i + 1)) if (Math.min(x + w, a + c) > Math.max(x, a) && Math.min(y + h, b + d) > Math.max(y, b)) bad.push(`panel ${[x, y, w, h]} over ${[a, b, c, d]}`);
+  });
+  return bad;
+});
 await server.listen();
 const browser = await chromium.launch({ channel: 'chrome' });
 const open = async ([width, height]: [number, number]) => {
@@ -139,6 +198,7 @@ const wanted = process.argv.slice(2);
 const jobs: (() => Promise<void>)[] = Object.entries(CASES).filter(([name]) => !wanted.length || wanted.some((w) => name === w || (w.endsWith('*') && name.startsWith(w.slice(0, -1))))).map(([name, { size, frames = 90, ...setup }]) => async () => {
   const { page, problems } = await launch(setup, size);
   const stats = await life(page, (l, n) => l.run(n), frames);
+  problems.push(...(await clashes(page)));
   await page.screenshot({ path: `artifacts/life-${name}.png` });
   console.log(problems.length ? 'FAIL' : 'OK  ', name, JSON.stringify(stats), problems.join(' | '));
   if (problems.length) process.exitCode = 1;
@@ -167,13 +227,25 @@ if (wanted.includes('play')) for (const [label, size, camera] of SEEDS) jobs.pus
   await page.close();
 });
 /** The real sim, played through a fire and a jam, then home to the shop. */
-const FILMS: Record<string, { type: 'fire' | 'jam'; size?: [number, number]; follow?: 'cockpit'; shots: [string, string, number][] }> = {
+const FILMS: Record<string, { type: 'fire' | 'jam' | 'rescue' | 'pursuit'; size?: [number, number]; follow?: 'cockpit'; shots: [string, string, number][] }> = {
   'real-fire': { type: 'fire', shots: [
     ['1-call', 's.missions.length > 0 && s.tick > 0', 60], ['1-turn', 's.missions.length > 0 && s.tick > 0', 80], ['2-dip', 's.heli.water > 0.5', 0], ['3-carry', 's.heli.water >= 1 && s.heli.vel.x ** 2 + s.heli.vel.z ** 2 > 900', 60], ['4-pour', 's.heli.pouring', 80], ['5-hit', 's.events.some((e) => e.t === "drench")', 40],
     ['6-out', 's.events.some((e) => e.t === "quench")', 50], ['7-smoke', 's.events.some((e) => e.t === "quench")', 230], ['8-shop', 's.shop', 60], ['9-bought', 's.events.some((e) => e.t === "order" && s.heli.model === "chinook-arch")', 50],
   ] },
   'real-jam': { type: 'jam', shots: [['1-call', 's.missions.length > 0', 60], ['2-shout', 's.missions.some((m) => m.progress > 0.4)', 0], ['3-won', 's.missions.some((m) => m.status === "won")', 60]] },
 };
+const near = (m: number) => `s.missions.some((c) => c.type === "rescue" && Math.hypot(c.target.x - s.heli.pos.x, c.target.z - s.heli.pos.z) < ${m})`;
+FILMS['real-rescue'] = { type: 'rescue', shots: [
+  ['1-call', 's.missions.length > 0', 60], ['2-coming', near(260), 0], ['3-near', `s.heli.ladder && ${near(14)}`, 60], ['4-climb', 's.missions.some((m) => m.stage === "board")', 60], ['5-second', 's.events.some((e) => e.t === "board")', 90],
+  ['6-bank', 's.missions.some((m) => m.stage === "deliver")', 120], ['7-out', 's.missions.some((m) => m.stage === "unload")', 60], ['8-over', 's.missions.some((m) => m.status !== "active")', 60],
+] };
+const stage = (s: string) => `s.missions.some((m) => m.type === "pursuit" && m.stage === "${s}")`;
+FILMS['real-chase'] = { type: 'pursuit', shots: [
+  ['1-call', 's.missions.length > 0', 60], ['2-found', stage('work'), 60], ['3-follow', stage('work'), 300], ['4-police', 's.chasers.filter((c) => c.kind === "police" && Math.hypot(c.pos.x - s.chasers[0].pos.x, c.pos.z - s.chasers[0].pos.z) < 60).length > 0', 30],
+  ['5-late', 's.missions.some((m) => m.type === "pursuit" && m.progress > 0.7)', 0], ['6-caught', 's.events.some((e) => e.t === "caught")', 0],
+] };
+FILMS['real-chase-700'] = { ...FILMS['real-chase'], size: [700, 900] };
+FILMS['real-rescue-700'] = { ...FILMS['real-rescue'], size: [700, 900] };
 FILMS['real-fire-800'] = { ...FILMS['real-fire']!, size: [800, 600] };
 FILMS['real-fire-390'] = { ...FILMS['real-fire']!, size: [390, 844] };
 for (const [name, { type, size = [1280, 720] as [number, number], shots }] of Object.entries(FILMS)) if (wanted.includes(name)) jobs.push(async () => {
@@ -188,6 +260,7 @@ for (const [name, { type, size = [1280, 720] as [number, number], shots }] of Ob
     const state = await run(`f.playTo(Math.min(${at} + ${after}, f.length - 1), 300)`);
     from = at;
     await page.screenshot({ path: `artifacts/life-${name}-${label}.png` });
+    problems.push(...(await clashes(page)));
     console.log('OK  ', name, label, JSON.stringify(state));
   }
   if (problems.length) { console.log('FAIL', name, problems.join(' | ')); process.exitCode = 1; }
@@ -208,9 +281,9 @@ try {
     const { page } = await launch({ follow: 'chase', heli: { x: 300, up: 150, z: 200, heading: 4.9 }, cars: 300, crowd, mission: call }, [1920, 1080]);
     console.log('time', JSON.stringify(await life(page, (l, n) => l.time(n, 50), 900)));
     await page.close();
-    // Everything at once: fires round the helicopter, water pouring, the megaphone, three calls and the big map.
+    // Everything at once: fires round the helicopter, water pouring, the megaphone, a raft, a chase with police, three calls and the big map.
     const many = [[454, 68], [392, 201], [157, -754], [45, -750], [505, 257], [170, -687]].map(([x, z]) => ({ x: x!, z: z!, radius: 9, heat: 1 }));
-    const busy = await launch({ follow: 'chase', heli: { x: 500, up: 60, z: 160, heading: 5.6 }, cars: 300, crowd, fires: many, wind, map: true, reputation: 70, mission: { ...fireCall, stage: 'reach' }, others: [call, far], more: { ...bucket, pouring: true, shouting: true } }, [1920, 1080]);
+    const busy = await launch({ follow: 'chase', heli: { x: 500, up: 60, z: 160, heading: 5.6 }, cars: 300, crowd, fires: many, wind, map: true, reputation: 70, mission: { ...fireCall, stage: 'reach' }, others: [carCall, raftCall], raft: { ...BOW, sitting: 4, climbing: 1 }, chase: { ...ROOF, cars: COPS }, more: { ...bucket, pouring: true, shouting: true, ladder: true } }, [1920, 1080]);
     console.log('time, all at once', JSON.stringify(await life(busy.page, (l, n) => l.time(n, 20), 900)));
     await busy.page.screenshot({ path: 'artifacts/life-all-at-once.png' });
   }
