@@ -87,10 +87,14 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 
 ## M6 – Release
 - [x] **R8** Synthesized sound, including the two new missions, with mute and volume keys (built ahead of the rest of M6, user request, 2026-12-22). The user likes it (2026-12-23)
-- [ ] **R9** Title, controls, settings and credits with attribution
-- [ ] **G8** Chinook weather event; balance pass
-- [ ] **V4** Performance, load size, Safari and Firefox
-- [ ] **I2** (main) Static build, hosted where you choose
+- [x] **R9** Title, controls, settings and credits with attribution
+- [x] **G8** Chinook weather event; balance pass
+- [x] **V4** Performance, load size, Safari and Firefox
+- [x] **I2** (main) Static build for Netlify (`netlify.toml`), not deployed yet
+
+- Checked in Chrome and in Playwright's Firefox and WebKit engines, not in real Safari or Firefox, nor on a real Netlify site
+- First visit downloads 5.76 MB; playable in 4.5 s at 20 Mbit/s, 11 s at 5 Mbit/s (local host, 40 ms delay)
+- Later (renderer, main): a gamepad flies but cannot work the menus or pause; nothing on screen shows the Chinook's extra 20% after the radio line; Safari may delete saves after about a week without a visit
 
 ## M7 – Bigger map (first big update, after release)
 Not broken into tasks yet. Adds the airport, Peter Lougheed hospital and an air taxi mission.
@@ -99,6 +103,7 @@ Not broken into tasks yet. Adds the airport, Peter Lougheed hospital and an air 
 - Several hospitals: a medevac must choose or offer the nearest
 
 ## Decided
+Name: Hover Town (your choice, 2026-12-23; a quick web search found no game or company called that; not a trademark check). "Rotor City" is taken by a very similar game. Storage keys and the package keep the old working title `chinook`, so careers survive.
 Order after M4: new missions, then release, then the bigger map (your choice, 2026-12-22).
 Browser and Three.js · retro 1996 look · arcade flight with weight · downtown first with three missions · present-day summer (your choices, 2026-12-22).
 Custom flight code instead of a physics engine · City data only · world built offline into static files (recommended here; easy to challenge before M1).
@@ -106,9 +111,8 @@ Custom flight code instead of a physics engine · City data only · world built 
 ## Still open
 | Question | Assumed until you say otherwise | Needed by |
 |---|---|---|
-| Name | "Chinook", working title. Not checked for conflicts | M6 |
 | Phones | Not supported at first | M6 |
-| Hosting, public or private | Local only | M6 |
+| Public or private (host: Netlify, your choice) | Not online until you say so | Going online |
 
 ## Main risks
 | Risk | Response |

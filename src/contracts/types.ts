@@ -264,6 +264,8 @@ export interface Snapshot {
   shop: readonly Offer[] | null;
   /** m/s */
   wind: Vec3;
+  /** 0…1. The Chinook, the warm west wind: 0 on an ordinary day, rising and falling over many seconds as it comes and goes. */
+  chinook: number;
   /**
    * x,y,z,heading per car (CAR_STRIDE); y is the road surface under its middle. A car keeps its slot while it exists,
    * and its look follows from the slot number. An empty slot has NaN for x. A slot that moved more than

@@ -4,6 +4,7 @@ import { createFakeWorld } from '../contracts/fakeWorld.ts';
 import { clearJam, over, pilotWith } from './testCalls.ts';
 import { lines } from './testMedevac.ts';
 import { count, type pilot } from './testPilot.ts';
+import { JAM } from './tuning.ts';
 
 // Long flights on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -63,7 +64,7 @@ describe('a jam call', () => {
     expect(later).toBeLessThan(m.reward);
     // At its smallest it waits a good while longer.
     while (found(p, m.id)!.timeLeft > 80) p.fly(1);
-    expect(found(p, m.id)).toMatchObject({ status: 'active', reward: Math.round(m.reward / 2) });
+    expect(found(p, m.id)).toMatchObject({ status: 'active', reward: Math.round(m.reward * JAM.least) });
     for (let i = 0; i < 400 && found(p, m.id)?.status === 'active'; i++) p.fly(1);
     expect(found(p, m.id)).toMatchObject({ status: 'lost', timeLeft: 0 });
     expect(p.last).toMatchObject({ money: 0, reputation: 10 });

@@ -15,6 +15,8 @@ import { createCockpit, createHelicopter, HOOD_TOP, SKIDS } from './helicopter.t
 import { createLadder } from './ladder.ts';
 import { createLookDown } from './lookDown.ts';
 import { blendTarget, createMarkers } from './markers.ts';
+import { CLEAR_END, CLEAR_START, FOG_END, FOG_START } from './look.ts';
+import { AIR } from './materials.ts';
 import { createObstacles } from './obstacles.ts';
 import { createPeople } from './people.ts';
 import { createRafts } from './rafts.ts';
@@ -65,7 +67,7 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
   let calls: Snapshot['missions'] = [];
   /** Share of the width the shop covers, eased, and the snapshot before the last change of water. */
   let cover = 0, shifted = -1, water = 0, fillFor = 0;
-  let wantDown = false;
+  let wantDown = false, shaking = true;
   const hud = createHud(hudRoot, world);
   const scene = new THREE.Scene();
   scene.add(sky.mesh, tiles.group, heli.shadow, heli.group, effects.mesh, fires.mesh, bucket.group, shout.mesh, cars.group, chasers.group, rafts.group, ladder.mesh, people.mesh, markers.group);
@@ -252,7 +254,7 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
       heli.setLook(look);
       // Top of the instrument hood below the middle of the view, as a share of half the picture's height.
       bearing.dash = look === 'cockpit' ? HOOD_TOP / Math.tan((COCKPIT_FOV * Math.PI) / 360) : 0;
-      if (!fixed && effects.shake > 0) {
+      if (!fixed && shaking && effects.shake > 0) {
         // Turning only, so shaking never pushes the camera into a wall.
         const k = effects.shake * effects.shake * 0.05;
         camera.rotation.x += k * Math.sin(now * 61);
@@ -262,6 +264,9 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
       inside.position.copy(cockpit.group.position);
       inside.rotation.copy(cockpit.group.rotation);
 
+      // The sky and the light follow the wind at once; the view opens up as the city out there gets built.
+      const chinook = mix(prev.chinook, curr.chinook, alpha), fogEnd = tiles.clear(chinook, dt);
+      AIR.value.set(chinook, mix(FOG_START, CLEAR_START, (fogEnd - FOG_END) / (CLEAR_END - FOG_END)), fogEnd);
       // A wrecked or empty helicopter soon appears at the base, so have the city around it ready.
       tiles.update(camera.position.x, camera.position.z, !fixed && (b.wrecked || b.fuel <= 0) ? home : null);
       const respawned = events.some((e) => e.t === 'respawn');
@@ -295,6 +300,7 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
     nextCall: () => picker.next(calls),
     toggleMap: () => hud.toggleMap(),
     note: (text) => hud.note(text),
+    setShake: (on) => { shaking = on; },
     stats: () => ({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     dispose: () => {
       hud.dispose();

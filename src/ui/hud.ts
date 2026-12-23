@@ -1,7 +1,7 @@
 import { BUCKET_BELOW, LADDER_BELOW, LANDING, Person, PERSON_STRIDE, type GameEvent, type Mission, type Snapshot, type Vec3, type World } from '../contracts/index.ts';
 import { callInWords, compass, drawCard, isSearch, showDistance, underBridge, WATER, waterFirst, whichCall, type Situation } from './call.ts';
 import { fit, GLYPH, plain, textWidth } from './font.ts';
-import { AMBER, createPen, DIM, EDGE, FACE, GREEN, INK, LCD, PALE, SOFT, WHITE } from './pen.ts';
+import { AMBER, createPen, DIM, EDGE, FACE, GREEN, INK, LCD, PALE, SOFT, STAR, WHITE } from './pen.ts';
 import { createChange, createRiver } from './river.ts';
 import { COLUMN, drawShop, shopHeight, shopInWords, type Answer } from './shop.ts';
 import { createNote } from './note.ts';
@@ -22,7 +22,6 @@ const FIGURES = 118;
 const NEWS = 270;
 /** Most rows of a message shown at once. */
 const ROWS = 2;
-const STAR = [8, 8, 28, 127, 62, 28, 54];
 const HINTS = ['W/S FLY  A/D TURN  Q/E STRAFE', 'SPACE UP  SHIFT DOWN  V LOOK DOWN'], KEYS = ['TAB MAP  C CAMERA'];
 /** Ticks the controls stay on show after the start. */
 const LEARNING = 1200;

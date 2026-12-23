@@ -1,4 +1,4 @@
-# Chinook (working title)
+# Hover Town
 
 A browser helicopter game in the spirit of SimCopter (1996), set in a real Calgary built from open data.
 TypeScript + Three.js + Vite. Retro 1996 look, arcade flight with weight, downtown first.

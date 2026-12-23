@@ -1,11 +1,11 @@
 import type { Input } from '../contracts/index.ts';
 
 /** A number is a line of the shop, counted from 0. */
-export type Action = 'camera' | 'map' | 'next' | 'mute' | 'louder' | 'quieter' | number;
+export type Action = 'menu' | 'camera' | 'map' | 'next' | 'mute' | 'louder' | 'quieter' | number;
 type Pad = Pick<Gamepad, 'axes' | 'buttons'>;
 
 const DEAD_ZONE = 0.15;
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyM', 'KeyV', 'KeyC', 'KeyN', 'Tab', 'Space', 'ShiftLeft', 'ShiftRight']);
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyM', 'KeyV', 'KeyC', 'KeyN', 'Tab', 'Escape', 'Space', 'ShiftLeft', 'ShiftRight']);
 
 const SOUND_KEYS: Record<string, 'mute' | 'louder' | 'quieter'> = { Digit0: 'mute', Numpad0: 'mute', Equal: 'louder', NumpadAdd: 'louder', Minus: 'quieter', NumpadSubtract: 'quieter' };
 
@@ -26,9 +26,11 @@ export const toInput = (keys: ReadonlySet<string>, pad?: Pad | null): Input => {
   };
 };
 
-export const listenForInput = (onAction: (action: Action) => void): { read: () => Input; lookingDown: () => boolean } => {
+/** While `busy` says so, for example with the menu open, every key is left alone. */
+export const listenForInput = (onAction: (action: Action) => void, busy: () => boolean = () => false): { read: () => Input; lookingDown: () => boolean } => {
   const keys = new Set<string>();
   addEventListener('keydown', (e) => {
+    if (busy()) { keys.clear(); return; }
     if (e.key === 'Meta') keys.clear();
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
@@ -38,7 +40,8 @@ export const listenForInput = (onAction: (action: Action) => void): { read: () =
     if (!GAME_KEYS.has(e.code)) return;
     e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'KeyC') onAction('camera');
+    if (e.code === 'Escape') onAction('menu');
+    else if (e.code === 'KeyC') onAction('camera');
     else if (e.code === 'KeyN') onAction('next');
     else if (e.code === 'Tab') onAction('map');
     else keys.add(e.code);
@@ -52,7 +55,7 @@ export const listenForInput = (onAction: (action: Action) => void): { read: () =
   addEventListener('blur', () => keys.clear());
   const pad = () => navigator.getGamepads().find((p) => p?.mapping === 'standard');
   return {
-    read: () => toInput(keys, pad()),
+    read: () => (busy() ? toInput(new Set()) : toInput(keys, pad())),
     // On a gamepad: press the right stick.
     lookingDown: () => keys.has('KeyV') || !!pad()?.buttons[11]?.pressed,
   };

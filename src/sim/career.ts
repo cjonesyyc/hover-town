@@ -62,6 +62,9 @@ export const loadCareer = (seed: number, save?: string): Career => {
   } catch { return newCareer(seed); }
 };
 
+/** Can this text be played on? An unreadable one takes the given seed, so two seeds tell. */
+export const isSave = (text: string): boolean => loadCareer(1, text).seed === loadCareer(2, text).seed;
+
 /** `wrecked`: the bill is paid already, so what is kept is the helicopter that will stand ready. */
 export const saveCareer = ({ seed, money, reputation, calls, heard, news, met, recent, flying, hangar }: Career, wrecked: boolean): string => JSON.stringify({
   version: VERSION, seed, money, reputation, calls, ...(heard === unlocked(reputation) ? {} : { heard }), ...(news ? { news } : {}), ...(met.length ? { met } : {}), ...(recent.join() === untold(calls).join() ? {} : { recent }), flying,

@@ -35,7 +35,7 @@ export const createHearing = (world: World) => {
   const channels: readonly Channel[] = [...rotors.magpie, ...rotors['chinook-arch'], wind, river, fire, traffic, ...sirens, getaway, pour, megaphone];
   /** Metres to water at each of the places looked at in turn, around and ahead of the helicopter; Infinity = dry. */
   const wet = new Float64Array(PROBES).fill(Infinity), wetX = new Float64Array(PROBES), wetZ = new Float64Array(PROBES);
-  let probe = 0, cars = 0, carsPan = 0, untilCars = 0, untilProbe = 0, ground = 0;
+  let probe = 0, cars = 0, carsPan = 0, untilCars = 0, untilProbe = 0, ground = 0, gusts = 0;
   const heard = new Int32Array(POLICE).fill(-1);
 
   /** How strongly a point is heard, and how fast it comes nearer. */
@@ -73,8 +73,11 @@ export const createHearing = (world: World) => {
         probe = (probe + 1) % PROBES;
       }
       const high = Math.max(0, pos.y - ground);
-      wind.level = strength(LEVELS.wind) * clamp(fast ** 1.6 * 0.9 + clamp(high / 300, 0, 1) * 0.18, 0, 1.2) * (heli.wrecked ? 0.3 : 1) * (inside ? 0.8 : 1);
-      wind.tone = 260 + 520 * fast;
+      // The Chinook: a soft wind that comes and goes in slow swells, heard most at a hover.
+      gusts += dt;
+      const warm = curr.chinook * 0.2 * (0.7 + 0.2 * Math.sin(gusts * 0.55) + 0.1 * Math.sin(gusts * 0.23 + 1)) * (1 - 0.6 * fast);
+      wind.level = strength(LEVELS.wind) * clamp(fast ** 1.6 * 0.9 + clamp(high / 300, 0, 1) * 0.18 + warm, 0, 1.2) * (heli.wrecked ? 0.3 : 1) * (inside ? 0.8 : 1);
+      wind.tone = 260 + 520 * fast + 120 * curr.chinook;
       wind.rate = 0.85 + 0.3 * fast;
       let nearest = Infinity, water = -1;
       for (let i = 0; i < PROBES; i++) if (wet[i]! < Infinity) { const d = Math.hypot(wetX[i]! - pos.x, wetZ[i]! - pos.z, pos.y - wet[i]!); if (d < nearest) { nearest = d; water = i; } }

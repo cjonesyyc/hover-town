@@ -113,7 +113,7 @@ export const PURSUIT_LINES = {
   hint: ['Somebody saw it! Smaller circle.', 'It was seen again! Closer now.'],
   spotted: ['That is it! Keep it in sight.', 'You found it! Stay with it.', 'There it goes! Keep it in sight.'],
   again: ['Found it again! Stay with it.', 'There it is! Do not blink.'],
-  lostSight: ['Lost it! Look around there.', 'Where did it go? Look around.', 'It is out of sight! Go higher.'],
+  lostSight: ['Lost it! Look around there.', 'Where did it go? Look around.', 'It is out of sight! Turn round.'],
   back: 'Back in the air! Go and find it.',
   police: 'Police are coming. Stay on it.',
   slowing: ['It is low on gas! Stay on it.', 'It is slowing down! Stay on it.'],

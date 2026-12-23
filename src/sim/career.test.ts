@@ -4,6 +4,7 @@ import type { Offer, Order } from '../contracts/index.ts';
 import { createSim } from './index.ts';
 import { ask, careerWith, goHome } from './testCalls.ts';
 import { count, landscape, pilot, rect, town } from './testPilot.ts';
+import { CRASH, SHOP } from './tuning.ts';
 
 // Long flights on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -39,34 +40,35 @@ describe('the shop', () => {
     const fuel = offer(p, 'refuel'), repair = offer(p, 'repair');
     expect(fuel.price).toBeGreaterThan(150);
     expect(fuel.price).toBeLessThan(160);
-    expect(repair).toMatchObject({ price: 600, state: 'open' });
+    expect(repair).toMatchObject({ price: 300, state: 'open' });
     expect(ask(p, { do: 'refuel' })).toMatchObject({ ok: true });
     expect(p.heli.fuel).toBeGreaterThan(0.999);
-    expect(ask(p, { do: 'repair' })).toMatchObject({ ok: true, amount: 600 });
+    expect(ask(p, { do: 'repair' })).toMatchObject({ ok: true, amount: 300 });
     expect(p.heli.damage).toBe(0);
-    expect(p.last.money).toBeLessThanOrEqual(2000 - 600 - fuel.price);
+    expect(p.last.money).toBeLessThanOrEqual(2000 - 300 - fuel.price);
     const left = p.last.money;
     expect(ask(p, { do: 'refuel' })).toMatchObject({ ok: false, amount: 0 });
     expect(ask(p, { do: 'repair' })).toMatchObject({ ok: false, amount: 0 });
     expect(p.last.money).toBe(left);
   });
-  it('never leaves a pilot without money on the ground: the tank is on the house', () => {
+  it('never leaves a pilot without money on the ground: tank and repair are on the house', () => {
     const p = parked({ money: 0, hangar: worn(0, 80) });
     p.fly(20);
     expect(count(p.events, 'tow')).toBe(0);
     expect(p.fly(2, { lift: 1 }).grounded).toBe(true);
     expect(offer(p, 'refuel')).toMatchObject({ price: 0, state: 'open' });
-    expect(offer(p, 'repair').state).toBe('short');
+    expect(ask(p, { do: 'repair' })).toMatchObject({ ok: true, amount: 0 });
+    expect(p.heli.damage).toBe(0);
     expect(ask(p, { do: 'refuel' })).toMatchObject({ ok: true, amount: 0 });
     expect(p.fly(3, { lift: 1 }).grounded).toBe(false);
   });
-  it('fills up and repairs as far as the money goes', () => {
+  it('repairs all of it for a share of the money when that is short, and fills up with the rest', () => {
     const p = parked({ money: 100, hangar: worn(0.2, 50) });
-    expect(offer(p, 'repair')).toMatchObject({ price: 100, state: 'open', label: 'Repair 5 of 50 damage' });
-    expect(ask(p, { do: 'repair' }).amount).toBe(100);
-    expect(p.heli.damage).toBe(45);
+    expect(offer(p, 'repair')).toMatchObject({ price: 40, state: 'open', label: 'Repair all damage' });
+    expect(ask(p, { do: 'repair' }).amount).toBe(40);
+    expect(p.heli.damage).toBe(0);
+    expect(ask(p, { do: 'refuel' }).amount).toBe(60);
     expect(p.last.money).toBe(0);
-    expect(ask(p, { do: 'refuel' }).amount).toBe(0);
     expect(p.heli.fuel).toBeGreaterThan(0.999);
   });
   it('sells the Chinook Arch: faster, more seats, and each helicopter keeps its own tank and damage', () => {
@@ -102,13 +104,21 @@ describe('bills', () => {
   const wall = town([[{ ring: rect(-50, -200, 50, -180), top: 100 }]]);
   const crash = (money: number) => { const p = pilot(wall, 1, careerWith(1, { money, reputation: 20 })); while (!p.heli.wrecked) p.fly(1 / 60, { pitch: 1 }); p.fly(4); return p; };
   it('a crash costs money, never more than half of it, and a little reputation', () => {
-    for (const [money, cost] of [[0, 0], [700, 350], [5000, 1000]] as const) {
+    for (const [money, cost] of [[0, 0], [700, 350], [5000, 1300]] as const) {
       const p = crash(money);
       expect(count(p.events, 'crash')).toBe(1);
       expect(p.last).toMatchObject({ money: money - cost, reputation: 18 });
       expect(p.events.filter((e) => e.t === 'bill').map((e) => 'amount' in e && e.amount)).toEqual(cost ? [cost] : []);
       expect(p.heli).toMatchObject({ damage: 0, wrecked: false });
     }
+  });
+  it('a repair is never dearer than a crash, nor is the worst repair with a full tank', () => {
+    for (const money of [100, 700, 1500, 2600, 9000]) {
+      const p = parked({ money, hangar: worn(1, 99) }), crashed = Math.min(CRASH.price, money * SHOP.mostBill);
+      expect(offer(p, 'repair').price).toBeLessThan(crashed);
+    }
+    const p = parked({ money: 9000, hangar: worn(0, 99) });
+    expect(offer(p, 'repair').price + offer(p, 'refuel').price).toBeLessThan(CRASH.price);
   });
   it('a tow costs more than a full tank', () => {
     const p = pilot(flat, 1, careerWith(1, { money: 2000, hangar: worn(0.05, 0) }));

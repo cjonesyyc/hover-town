@@ -53,7 +53,9 @@ for (const seed of seeds) {
   };
   while (p.last.tick < MINUTES * 3600) {
     const m = active(p);
-    if (p.heli.fuel < 0.4 || p.heli.damage > 40) home();
+    // A wreck flies nowhere until it is back at base: wait, or nothing moves on.
+    if (p.heli.wrecked) p.fly(1);
+    else if (p.heli.fuel < 0.4 || p.heli.damage > 40) home();
     else if (!m) p.fly(0.5);
     else {
       const from = p.last.tick;

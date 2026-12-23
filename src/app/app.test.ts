@@ -6,7 +6,7 @@ import { createKeeper } from './keeper.ts';
 import { createLoop, STEP } from './loop.ts';
 import { createSim } from '../sim/index.ts';
 import { readOptions } from './scenes.ts';
-import { createVolume } from './volume.ts';
+import { createSettings } from './settings.ts';
 
 const idle = toInput(new Set());
 const world = createFakeWorld();
@@ -63,6 +63,10 @@ describe('page options', () => {
     for (const search of ['?seed=1', '?world=fake', '?scene=chase', '?freeze=1']) expect(readOptions(search)).toMatchObject({ career: false });
     expect(readOptions('?world=fake').seed).toBe(1);
   });
+  it('opens with the title screen only for a career', () => {
+    expect(readOptions('').title).toBe(true);
+    for (const search of ['?play=1', '?seed=1', '?world=fake', '?scene=chase', '?freeze=1']) expect(readOptions(search).title).toBe(false);
+  });
   it('rejects unknown scenes and bad seeds', () => {
     expect(() => readOptions('?scene=nope')).toThrow(/Unknown scene "nope".*fake/);
     expect(() => readOptions('?seed=abc')).toThrow(/seed/);
@@ -106,34 +110,41 @@ describe('keeper', () => {
   });
 });
 
-describe('volume', () => {
+describe('settings', () => {
   const memory = (kept: string | null = null) => ({ getItem: () => kept, setItem: (_: string, v: string) => { kept = v; } });
   it('steps, mutes and remembers', () => {
-    const store = memory(), volume = createVolume(() => store);
+    const store = memory(), volume = createSettings(() => store);
     expect(volume.words()).toBe('SOUND 100%');
     volume.turn(true);
     for (let i = 0; i < 4; i++) volume.turn(false);
-    expect([volume.now(), volume.words()]).toEqual([0.6, 'SOUND 60%']);
+    expect([volume.loudness(), volume.words()]).toEqual([0.6, 'SOUND 60%']);
     volume.mute();
-    const later = createVolume(() => store);
-    expect([later.now(), later.words()]).toEqual([0, 'SOUND OFF']);
+    const later = createSettings(() => store);
+    expect([later.loudness(), later.words()]).toEqual([0, 'SOUND OFF']);
     later.mute();
-    expect(later.now()).toBe(0.6);
+    expect(later.loudness()).toBe(0.6);
     later.mute();
     later.turn(true);
-    expect(later.now()).toBe(0.7);
+    expect(later.loudness()).toBe(0.7);
+  });
+  it('keeps the shaking, and knows nothing of it in older settings', () => {
+    const store = memory('{"level":0.4,"muted":false}'), settings = createSettings(() => store);
+    expect(settings.now()).toEqual({ volume: 0.4, muted: false, shake: true });
+    settings.change({ shake: false });
+    settings.change({ volume: 7 });
+    expect(createSettings(() => store).now()).toEqual({ volume: 1, muted: false, shake: false });
   });
   it('always finds a way back from silence', () => {
-    const volume = createVolume(() => memory());
+    const volume = createSettings(() => memory());
     for (let i = 0; i < 12; i++) volume.turn(false);
-    expect(volume.now()).toBe(0);
+    expect(volume.loudness()).toBe(0);
     volume.mute();
-    expect(volume.now()).toBe(0.5);
+    expect(volume.loudness()).toBe(0.5);
   });
   it('survives blocked or damaged storage', () => {
     for (const open of [() => { throw new Error('blocked'); }, () => memory('{"level":9}'), () => memory('nonsense')]) {
-      const volume = createVolume(open);
-      expect(volume.now()).toBe(1);
+      const volume = createSettings(open);
+      expect(volume.loudness()).toBe(1);
       expect(() => volume.mute()).not.toThrow();
     }
   });

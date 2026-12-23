@@ -143,6 +143,11 @@ describe('the world around', () => {
     expect(levels(snap({ heli: { wrecked: true, rotor: 0 } }))('rotorMagpie')).toBe(0);
     expect(levels(snap({ heli: { vel: { x: 0, y: 0, z: -60 } } }))('wind')).toBeGreaterThan(hover('wind') * 5);
   });
+  it('the Chinook is a soft wind at a hover, well below that of fast flight', () => {
+    const calm = levels(snap())('wind'), warm = levels(snap({ chinook: 1 }))('wind'), fast = levels(snap({ heli: { vel: { x: 0, y: 0, z: -60 } } }))('wind');
+    expect(warm).toBeGreaterThan(calm + fast * 0.08);
+    expect(warm).toBeLessThan(fast * 0.35);
+  });
   it('hears water, cars, fires and sirens only near them, and sirens only in a chase', () => {
     const cars = new Float32Array(400).fill(NaN);
     for (let i = 0; i < 20; i++) cars.set([i * 4, 0, 0, 0], i * 4);

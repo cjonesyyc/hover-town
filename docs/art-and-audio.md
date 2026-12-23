@@ -6,7 +6,7 @@
 - Render at 480 × 270 and scale up with hard pixels. Option for 640 × 360. HUD text draws at a whole-number scale so it stays readable.
 - 64 × 64 textures, nearest-neighbour, no mipmaps close up. Reduce to 15-bit colour with ordered dithering in one final pass.
 - Lighting per vertex: one sun plus ambient. No shadows except a blob under the helicopter, which also helps judge landings.
-- Fog starts at 1.8 km and ends at 3.5 km. Everything fades into the sky colour behind it, and nothing is drawn beyond: the user found distant silhouettes and mountains looked wrong.
+- Fog starts at 1.8 km and ends at 3.5 km (2.6 and 4.2 km in a full Chinook). Everything fades into the sky colour behind it, and nothing is drawn beyond: the user found distant silhouettes and mountains looked wrong.
 - Affine texture wobble: optional, off by default.
 
 ## City

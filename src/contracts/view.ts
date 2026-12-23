@@ -25,6 +25,8 @@ export interface View {
   nextCall(): void;
   /** Shows a few words for about two seconds, such as `SOUND 60%`. A new note replaces the old one. */
   note?(text: string): void;
+  /** False = the camera never shakes. */
+  setShake?(on: boolean): void;
   stats(): { drawCalls: number; triangles: number };
   dispose(): void;
 }

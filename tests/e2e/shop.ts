@@ -52,11 +52,16 @@ await runCases({
     say(true, await lines(page));
     await shot(page, 'shop-800-poor');
     await press(page, 4); await log('buy with $100'); await shot(page, 'shop-800-short');
-    await press(page, 2); await log('repair'); await shot(page, 'shop-800-partrepair');
-    say(true, `$${(await snap(page)).money} damage ${(await snap(page)).heli.damage}; ${await lines(page)}`);
-    await press(page, 2); await log('repair again with $0');
-    await press(page, 1); await log('refuel with $0'); await shot(page, 'shop-800-zero');
-    say((await snap(page)).heli.fuel > 0.99, `fuel ${(await snap(page)).heli.fuel.toFixed(2)} after the free fill`);
+    // A repair is always all of it, and never more than 40% of the money: $40 of $100 for 50 points.
+    await press(page, 2); await log('repair'); await shot(page, 'shop-800-repair');
+    let after = await snap(page);
+    say(after.heli.damage === 0 && after.money === 60, `after the repair: $${after.money}, damage ${after.heli.damage}; ${await lines(page)}`);
+    await press(page, 2); await log('repair again');
+    after = await snap(page);
+    say(after.money === 60 && after.shop![1]!.state === 'done', `repair again: $${after.money}, ${after.shop![1]!.label}`);
+    await press(page, 1); await log('refuel with what is left'); await shot(page, 'shop-800-refuel');
+    after = await snap(page);
+    say(after.heli.fuel > 0.99 && after.money >= 0, `fuel ${after.heli.fuel.toFixed(2)}, $${after.money} left`);
     // A call while the shop is up.
     await waitFor(page, (s) => s.missions.length > 0, 40);
     await page.waitForTimeout(800);
@@ -167,7 +172,7 @@ await runCases({
     for (const broken of ['not json {', '{"version":1,"money":"lots"}', '']) {
       await page.goto(`${app.url}package.json`);
       await page.evaluate(([key, v]) => localStorage.setItem(key!, v!), [KEY, broken]);
-      await page.goto(app.url); await ready(page); await page.waitForTimeout(400);
+      await page.goto(`${app.url}?play=1`); await ready(page); await page.waitForTimeout(400);
       s = await snap(page);
       say(s.money === 0 && s.heli.model === 'magpie', `save ${JSON.stringify(broken)} starts a new career; panel ${(await panel(page)).slice(0, 80)}`);
     }
@@ -193,12 +198,12 @@ await runCases({
       say((await stored(page)) === kept && money === 0, `${query}: money seen $${money}, storage ${(await stored(page)) === kept ? 'unchanged' : 'CHANGED'}`);
     }
     // ?new=1, then play on and reload with the address as it is.
-    await page.goto(`${app.url}?new=1`); await ready(page); await page.waitForTimeout(800);
+    await page.goto(`${app.url}?new=1&play=1`); await ready(page); await page.waitForTimeout(800);
     say((await snap(page)).money === 0, `?new=1 starts over: $${(await snap(page)).money}`);
     say(true, `address afterwards: ${page.url()}`);
     await page.goto(`${app.url}package.json`);
     await page.evaluate(([key, v]) => localStorage.setItem(key!, v!), [KEY, mine]);
-    await page.goto(`${app.url}?new=1`); await ready(page); await page.waitForTimeout(500);
+    await page.goto(`${app.url}?new=1&play=1`); await ready(page); await page.waitForTimeout(500);
     say(true, `opening ?new=1 again with a $12345 career stored (a reload or bookmark) gives $${(await snap(page)).money}`);
     await k.context.close();
   },

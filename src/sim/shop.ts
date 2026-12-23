@@ -13,10 +13,10 @@ export const offersFor = ({ money, flying, hangar }: Career, loaded: boolean): O
   const missing = 1 - craft.fuel, tank = Math.ceil(missing * SHOP.tank), full = missing < SHOP.leastFuel;
   const fuel: Offer = full ? { order: { do: 'refuel' }, label: 'Tank is full', price: 0, state: 'done' }
     : { order: { do: 'refuel' }, label: money >= tank ? 'Fill the tank' : money > 0 ? 'Fill up for all you have' : 'Fill up on the house', price: Math.min(tank, Math.floor(money)), state: 'open' };
-  const points = pointsOf(craft.damage), affordable = Math.min(points, Math.floor(money / SHOP.repair));
+  // It is always all of it: a pilot with little money pays a share of that, or crashing would be the cheaper repair.
+  const points = pointsOf(craft.damage), cost = Math.floor(Math.min(points * SHOP.repair, Math.max(0, money) * SHOP.mostRepair) / 10) * 10;
   const repair: Offer = points === 0 ? { order: { do: 'repair' }, label: 'No damage', price: 0, state: 'done' }
-    : affordable === 0 || affordable === points ? { order: { do: 'repair' }, label: 'Repair all damage', price: points * SHOP.repair, state: affordable ? 'open' : 'short' }
-      : { order: { do: 'repair' }, label: `Repair ${affordable} of ${points} damage`, price: affordable * SHOP.repair, state: 'open' };
+    : { order: { do: 'repair' }, label: cost ? 'Repair all damage' : 'Repair it on the house', price: cost, state: 'open' };
   const craftOffers = (Object.keys(MODELS) as ModelId[]).map((model): Offer => {
     const { price } = MODELS[model];
     if (model === flying) return { order: { do: 'fly', model }, label: `Flying ${NAMES[model]}`, price: 0, state: 'done' };
@@ -41,11 +41,7 @@ export const place = (order: Order, offers: readonly Offer[] | null, career: Car
   const { price } = offer, craft = career.hangar[career.flying]!;
   const yes = (text: string) => { career.money -= price; return { ok: true, amount: price, text }; };
   if (order.do === 'refuel') { craft.fuel = 1; return yes(price > 0 ? 'Tank full.' : 'Tank full. This one is on us.'); }
-  if (!('model' in order)) {
-    const points = price / SHOP.repair;
-    craft.damage = points >= craft.damage ? 0 : craft.damage - points;
-    return yes(craft.damage > 0 ? 'Patched up as far as the money went.' : 'Good as new.');
-  }
+  if (!('model' in order)) { craft.damage = 0; return yes(price > 0 ? 'Good as new.' : 'Good as new. This one is on us.'); }
   const { model } = order;
   if (order.do === 'buy') career.hangar[model] = { fuel: 1, damage: 0 };
   career.flying = model;

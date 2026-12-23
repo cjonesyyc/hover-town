@@ -1,7 +1,7 @@
 import { createRng, type Vec3 } from '../contracts/index.ts';
 import { overlap, type Prism } from './buildings.ts';
 import { clamp, follow, mix } from './math.ts';
-import { WIND } from './tuning.ts';
+import { CHINOOK, WIND } from './tuning.ts';
 
 /** Steady wind plus gusts that are stronger beside tall buildings. Fully decided by the seed and the flight. */
 export const createWind = (seed: number, groundAt: (x: number, z: number) => number, findPrisms: (x: number, z: number, r: number) => Prism[]) => {
@@ -27,7 +27,8 @@ export const createWind = (seed: number, groundAt: (x: number, z: number) => num
     return nearest;
   };
 
-  return (pos: Vec3, dt: number): Vec3 => {
+  /** `chinook`: 0…1. `wind` is what blows, `push` what shakes the helicopter: it leans into the Chinook itself, which carries it along instead. */
+  return (pos: Vec3, dt: number, chinook: number): { wind: Vec3; push: Vec3 } => {
     untilLook -= dt;
     if (untilLook <= 0) { untilLook = WIND.lookEvery; rough = roughness(pos); }
     untilGust -= dt;
@@ -36,8 +37,10 @@ export const createWind = (seed: number, groundAt: (x: number, z: number) => num
       const a = rng() * 2 * Math.PI, size = rng();
       aim = { x: Math.cos(a) * size, z: Math.sin(a) * size };
     }
-    const strength = mix(WIND.gustOpen, WIND.gustTower, rough);
+    const strength = mix(WIND.gustOpen, WIND.gustTower, rough) + chinook * mix(CHINOOK.gustOpen, CHINOOK.gustTower, rough);
     gust = { x: follow(gust.x, aim.x * strength, WIND.gustLag, dt), z: follow(gust.z, aim.z * strength, WIND.gustLag, dt) };
-    return { x: steady.x + gust.x, y: 0, z: steady.z + gust.z };
+    const push = { x: steady.x + gust.x, y: 0, z: steady.z + gust.z };
+    // It takes over from the day's own wind, from the west.
+    return { push, wind: { x: push.x + (CHINOOK.speed - steady.x) * chinook, y: 0, z: push.z - steady.z * chinook } };
   };
 };

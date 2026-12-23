@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TILE_SIZE, tileOrigin } from '../contracts/index.ts';
 import type { RoadLine, TileData, World } from '../contracts/index.ts';
-import { FOG_END, TREES_END } from './look.ts';
+import { CLEAR_END, FOG_END, TREES_END } from './look.ts';
 import { groundMaterial, solidMaterial, treeMaterial } from './materials.ts';
 import type { GroundJob } from './mesh/paint.ts';
 import { WorkerPool } from './mesh/pool.ts';
@@ -12,8 +12,11 @@ import type { MeshData } from './mesh/writer.ts';
 import { createPads, createSurroundings } from './surroundings.ts';
 import { createFacades, createTreeSprites } from './textures.ts';
 
-const LOAD_WITHIN = FOG_END + 150;
-const DROP_BEYOND = LOAD_WITHIN + 300;
+/** Metres beyond the fog's end within which tiles are built, and the further way they go before they are dropped. */
+const AHEAD = 150;
+const SLACK = 300;
+/** Fastest change of the fog's end, metres a second: seen as weather, not as a jump. */
+const CLEARING = 60;
 /** Re-sort tiles after the camera has moved this far, metres. */
 const RESORT = 20;
 /** Beyond this, terrain is drawn with the coarse mesh. Metres. */
@@ -106,6 +109,9 @@ export class Tiles {
   private readonly fresh: THREE.Object3D[] = [];
   private waiters: { resolve: () => void; reject: (e: unknown) => void }[] = [];
   private next: { x: number; z: number } | null = null;
+  /** Where the fog ends now, and within what distance tiles are built. */
+  private fogEnd = FOG_END;
+  private within = FOG_END + AHEAD;
   private atX = Infinity;
   private atZ = Infinity;
   /** Jobs being gathered or built; never more than there are workers. */
@@ -142,12 +148,12 @@ export class Tiles {
       this.sort(x, z);
       this.times.sortMax = Math.max(this.times.sortMax, performance.now() - t0);
       let missing = 0;
-      for (const s of this.slots) if (s.edge < FOG_END && s.state !== 'ready') missing++;
+      for (const s of this.slots) if (s.edge < this.fogEnd && s.state !== 'ready') missing++;
       this.times.missing = Math.max(this.times.missing, missing);
     }
     // A few at a time: after a jump the whole old neighbourhood goes at once.
     let drops = 0;
-    for (const s of this.slots) if (s.state === 'ready' && s.need > DROP_BEYOND && drops++ < DROPS_PER_FRAME) this.drop(s);
+    for (const s of this.slots) if (s.state === 'ready' && s.need > this.within + SLACK && drops++ < DROPS_PER_FRAME) this.drop(s);
     const show = this.finished.shift();
     if (show) {
       const t0 = performance.now();
@@ -155,6 +161,20 @@ export class Tiles {
       this.times.installMax = Math.max(this.times.installMax, performance.now() - t0);
     }
     this.pump();
+  }
+
+  /** The fog's end for this much Chinook, 0…1. It moves out only as far as the city is built, so nothing appears out of nowhere. */
+  clear(share: number, dt: number): number {
+    const end = FOG_END + (CLEAR_END - FOG_END) * share;
+    const within = Math.max(end, this.fogEnd) + AHEAD;
+    if (Math.abs(within - this.within) > 25 || (within !== this.within && share === 0)) { this.within = within; this.atX = Infinity; }
+    if (end < this.fogEnd) this.fogEnd = Math.max(end, this.fogEnd - CLEARING * dt);
+    else if (end > this.fogEnd) {
+      let built = Math.min(end, this.fogEnd + CLEARING * dt);
+      for (const s of this.slots) if (s.state !== 'ready') built = Math.min(built, s.edge);
+      this.fogEnd = Math.max(this.fogEnd, built);
+    }
+    return this.fogEnd;
   }
 
   /** Resolves when every tile around this point is built. Call `settle` after the frame that uploads them. */
@@ -194,21 +214,21 @@ export class Tiles {
       s.order = centreOf(s, x, z);
       if (!this.next) continue;
       s.need = Math.min(s.edge, edgeOf(s, this.next.x, this.next.z));
-      if (s.edge > LOAD_WITHIN) s.order = 1e5 + centreOf(s, this.next.x, this.next.z);
+      if (s.edge > this.within) s.order = 1e5 + centreOf(s, this.next.x, this.next.z);
     }
     this.slots.sort((a, b) => a.order - b.order || a.iz - b.iz || a.ix - b.ix);
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
       // Keep a sharp ground a little longer than needed so it does not flip back and forth.
       if (i >= SHARP_TILES + 7) this.blur(s);
-      if (s.group) s.group.visible = s.edge < DROP_BEYOND;
+      if (s.group) s.group.visible = s.edge < this.within + SLACK;
       if (s.trees) s.trees.visible = s.edge < TREES_END;
       detail(s);
     }
   }
 
   private wanted(s: Slot, i: number): 'tile' | 'sharp' | null {
-    if (s.need > LOAD_WITHIN) return null;
+    if (s.need > this.within) return null;
     if (s.state === 'empty') return 'tile';
     return i < SHARP_TILES && s.state === 'ready' && s.sharp === 'no' ? 'sharp' : null;
   }
@@ -292,7 +312,7 @@ export class Tiles {
   private show(s: Slot, { mesh, ground }: Result): void {
     if (!mesh || !ground) return;
     // The camera may have left while this was being built.
-    if (s.need > DROP_BEYOND) { s.state = 'empty'; return; }
+    if (s.need > this.within + SLACK) { s.state = 'empty'; return; }
     const group = new THREE.Group();
     group.position.set(s.ox, 0, s.oz);
     const add = (g: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh => {

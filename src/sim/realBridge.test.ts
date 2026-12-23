@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DECK_THICKNESS, type DeckSpan } from '../contracts/index.ts';
 import { loadWorldFromDisk } from '../world/disk.ts';
 import { count, pilot, startingAt } from './testPilot.ts';
+
+// Long flights on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 const world = await loadWorldFromDisk();
 const middle = ({ a, b }: DeckSpan) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });

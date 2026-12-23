@@ -1,6 +1,6 @@
 import type { Input, Vec3 } from '../contracts/index.ts';
 import { axis, clamp, follow, mix, wrapAngle } from './math.ts';
-import { BUCKET, FLIGHT, BODY, GROUND, HEIGHT, HOVER, RESCUE, ROTOR, WIND, type HeliModel } from './tuning.ts';
+import { BUCKET, CHINOOK, FLIGHT, BODY, GROUND, HEIGHT, HOVER, RESCUE, ROTOR, WIND, type HeliModel } from './tuning.ts';
 
 /** Everything the flight model remembers between steps. Changed in place by `stepFlight`. */
 export interface FlightState {
@@ -33,6 +33,8 @@ export interface Surroundings {
   canSit: boolean;
   /** m/s */
   wind: Vec3;
+  /** 0…1: how strongly the Chinook blows, from the west. */
+  chinook?: number;
   /** Natural ground, used to climb over hills ahead. */
   terrainAt(x: number, z: number): number;
   /** Set over water with the bucket or the ladder out: skid clearance at which descending stops, so the bucket can fill and the skids stay dry. */
@@ -176,6 +178,13 @@ const stepInAir = (s: FlightState, input: Input, around: Surroundings, model: He
   let right = vx * cos + vz * sin;
   let wantForward = ahead * (ahead > 0 ? model.topSpeed : model.reverseSpeed);
   let wantRight = side * model.strafeSpeed;
+  const chinook = around.chinook ?? 0;
+  if (chinook > 0 && stick > 0) {
+    // The faster it flies, the more the moving air takes it along. Let go, it stops as always.
+    const taken = chinook * CHINOOK.carries * clamp((Math.hypot(vx, vz) - CHINOOK.slow) / (CHINOOK.fast - CHINOOK.slow), 0, 1);
+    wantForward += taken * sin;
+    wantRight += taken * cos;
+  }
   const { carry } = around, along = carry ? carry.vel.x * sin - carry.vel.z * cos : 0, across = carry ? carry.vel.x * cos + carry.vel.z * sin : 0;
   if (stick > 0) s.spot = null;
   else if (!s.spot && Math.hypot(forward - along, right - across) < HOVER.lockBelow) s.spot = { x: s.pos.x, z: s.pos.z };
@@ -186,7 +195,7 @@ const stepInAir = (s: FlightState, input: Input, around: Surroundings, model: He
       s.spot.z += (carry.vel.z + z * draw) * dt;
     }
     const dx = s.spot.x - s.pos.x, dz = s.spot.z - s.pos.z;
-    const back = Math.min(HOVER.ease, HOVER.speed / Math.max(1e-6, Math.hypot(dx, dz)));
+    const back = Math.min(HOVER.ease + chinook * CHINOOK.hoverEase, (HOVER.speed + chinook * CHINOOK.hoverSpeed) / Math.max(1e-6, Math.hypot(dx, dz)));
     wantForward = (dx * sin - dz * cos) * back;
     wantRight = (dx * cos + dz * sin) * back;
   }
@@ -207,8 +216,9 @@ const stepInAir = (s: FlightState, input: Input, around: Surroundings, model: He
   s.push.up = follow(s.push.up, up, FLIGHT.liftLag, dt);
   s.vel.y += s.push.up * dt;
 
-  const nose = s.push.forward / FLIGHT.pitchPush + (forward / model.topSpeed) * FLIGHT.cruisePitch;
-  const bank = (s.push.side + s.turnRate * FLIGHT.turnGrip * forward) / FLIGHT.rollPush;
+  const lean = chinook * CHINOOK.lean;
+  const nose = s.push.forward / FLIGHT.pitchPush + (forward / model.topSpeed) * FLIGHT.cruisePitch - lean * sin;
+  const bank = (s.push.side + s.turnRate * FLIGHT.turnGrip * forward) / FLIGHT.rollPush - lean * cos;
   s.pitch = follow(s.pitch, clamp(nose, -1, 1) * FLIGHT.maxPitch, FLIGHT.tiltLag, dt);
   s.roll = follow(s.roll, clamp(bank, -1, 1) * FLIGHT.maxRoll, FLIGHT.tiltLag, dt);
   const effort = ROTOR.hover + ROTOR.climb * clamp(s.vel.y / model.climbSpeed, -1, 1) + ROTOR.cruise * pace;

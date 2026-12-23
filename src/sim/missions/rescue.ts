@@ -209,7 +209,7 @@ const begin = (setting: Setting, id: number, drift: Drift, speed: number, count:
       }
     } else if (mission.stage === 'board') return toRaft(turn, pick(LINES.left));
     if (mission.stage === 'board') mission.progress = clamp((count - raft.waiting + (climber?.up ?? 0)) / count, 0, 1);
-    if (wobble > 0.4 && clock - warned > 6) { warned = clock; warnedFirst = Math.min(warnedFirst, clock); turn.say(LINES.wobble); }
+    if (wobble > 0.4 && clock - warned > RESCUE.scold) { warned = clock; warnedFirst = Math.min(warnedFirst, clock); turn.say(LINES.wobble); }
     if (flying && off < 40) {
       const ahead = flowAt(drift, Math.min(drift.path.length, s + RESCUE.lookAhead));
       if (findPrisms(ahead.x, ahead.z, 0).some((p) => p.deck && contains(p, ahead.x, ahead.z))) once(`bridge${Math.floor(s / 90)}`, LINES.bridge);

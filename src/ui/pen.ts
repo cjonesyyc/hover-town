@@ -2,6 +2,9 @@ import { createText, textWidth } from './font.ts';
 
 export const FACE = '#b9b3a0', LIGHT = '#ece6d2', DARK = '#6d6756', EDGE = '#2c2a24', LCD = '#15231c', GREEN = '#a2ecaa', DIM = '#3c5a46', AMBER = '#ffc84a', INK = '#26241e', WHITE = '#ffffff', PALE = '#dfe6d4', SOFT = '#c3d0bf';
 
+/** Rows of the reputation star, seven bits each. */
+export const STAR = [8, 8, 28, 127, 62, 28, 54];
+
 /** The few strokes the whole interface is made of. */
 export const createPen = (ctx: CanvasRenderingContext2D) => {
   const text = createText(ctx);

@@ -14,7 +14,7 @@ try {
   const open = async (page: typeof a, url: string) => { await page.goto(url); await page.waitForSelector(ready, { state: 'attached' }); };
   const money = (page: typeof a) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}').money as number | undefined, KEY);
   const rich = (page: typeof a, dollars: number) => page.evaluate(([k, d]) => localStorage.setItem(k as string, JSON.stringify({ ...JSON.parse(localStorage.getItem(k as string)!), money: d })), [KEY, dollars] as const);
-  await open(a, `${at}?new=1`);
+  await open(a, `${at}?new=1&play=1`);
   check('?new=1 leaves the address', !a.url().includes('new'), a.url());
   await a.goto('about:blank');
   // Written from a page of the same address that runs no game.
@@ -22,11 +22,11 @@ try {
   await context.route('**/quiet', (r) => r.fulfill({ contentType: 'text/html', body: 'quiet' }));
   await quiet.goto(`${at}quiet`);
   await rich(quiet, 5000);
-  await open(a, at);
+  await open(a, `${at}?play=1`);
   await a.reload(); await a.waitForSelector(ready, { state: 'attached' });
   check('a reload keeps the career', await money(quiet) === 5000, await money(quiet));
   const b = await context.newPage();
-  await open(b, at);
+  await open(b, `${at}?play=1`);
   await a.waitForSelector('#error:not([hidden])');
   check('the old tab says it stopped', true, await a.textContent('#error'));
   await rich(quiet, 7000);

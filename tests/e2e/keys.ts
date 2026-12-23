@@ -59,7 +59,7 @@ export const game = async (browser: Browser, url: string, { save, query = '', si
     await page.goto(`${url}package.json`);
     await page.evaluate(([k, v]) => localStorage.setItem(k!, v!), [KEY, save]);
   }
-  await page.goto(`${url}${query}`);
+  await page.goto(`${url}${query || '?play=1'}`);
   await ready(page);
   return { page, problems, context: own };
 };

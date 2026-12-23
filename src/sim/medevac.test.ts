@@ -4,6 +4,7 @@ import { createFakeWorld } from '../contracts/fakeWorld.ts';
 import { createRng } from '../contracts/index.ts';
 import type { Call } from './missions/call.ts';
 import { medevac } from './missions/medevac.ts';
+import { CHINOOK_LINES } from './chinook.ts';
 import { FIRE_LINES, JAM_LINES, LOW_FUEL, MEDEVAC_LINES, NEW_KIND_LINES, PURSUIT_LINES, RESCUE_LINES, UNLOCK_LINES } from './missions/radio.ts';
 import { roadsOf } from './roads.ts';
 import { call, hop, lines, spotFor, until, waitForCall } from './testMedevac.ts';
@@ -216,7 +217,7 @@ it('every radio line is short plain ASCII, with any place name', async () => {
   const real = await loadWorldFromDisk();
   const names = real.places.map((p) => placeName(real, p.pos.x, p.pos.z));
   const longest = names.reduce((a, b) => (a.length >= b.length ? a : b));
-  const all = [MEDEVAC_LINES, FIRE_LINES, { ...JAM_LINES, caused: Object.values(JAM_LINES.caused) }, RESCUE_LINES, PURSUIT_LINES, { LOW_FUEL, UNLOCK_LINES, NEW_KIND_LINES }].flatMap((l) => Object.values(l)).flat() as (string | ((place: string, about: never) => string))[];
+  const all = [MEDEVAC_LINES, FIRE_LINES, { ...JAM_LINES, caused: Object.values(JAM_LINES.caused) }, RESCUE_LINES, PURSUIT_LINES, { LOW_FUEL, UNLOCK_LINES, NEW_KIND_LINES }, { ...CHINOOK_LINES, here: CHINOOK_LINES.here(20) }].flatMap((l) => Object.values(l)).flat() as (string | ((place: string, about: never) => string))[];
   for (const line of all) {
     // What a call is about: how many people, or the longest description of a car.
     const about = (RESCUE_LINES.call as readonly unknown[]).includes(line) ? 4 : 'yellow pickup';

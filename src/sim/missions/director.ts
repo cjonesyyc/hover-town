@@ -7,7 +7,7 @@ import { riverOf } from '../river.ts';
 import { roadsOf } from '../roads.ts';
 import type { Slots } from '../slots.ts';
 import type { Rusher } from '../traffic.ts';
-import { CALLS, DT } from '../tuning.ts';
+import { CALLS, CHINOOK, DT } from '../tuning.ts';
 import { flat, type Actor, type Call, type CallKind, type Cause, type Fire, type Jam, type Raft } from './call.ts';
 import { fire } from './fire.ts';
 import { jam } from './jam.ts';
@@ -32,6 +32,8 @@ export interface Around {
   waiting: number;
   /** The traffic. */
   street: Street;
+  /** What a call won now is paid, as a multiple. */
+  pays: number;
   board(people: number): void;
 }
 
@@ -100,7 +102,7 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
     return { kind: kinds.find((_, i) => (pick -= weights[i]!) < 0) ?? 'medevac', tries: 0, skip };
   };
 
-  const step = ({ heli, events, reputation, seats, water, waiting, street, board }: Around): { missions: Mission[]; paid: number; credit: number } => {
+  const step = ({ heli, events, reputation, seats, water, waiting, street, pays, board }: Around): { missions: Mission[]; paid: number; credit: number } => {
     let paid = 0, credit = 0, aboard = heli.passengers;
     const now = events.slice();
     const harm = Math.max(0, heli.damage - damage);
@@ -125,7 +127,7 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
       credit += end.result === 'won' ? CALLS.won[mission.type] : untouched ? 0 : -CALLS.lost[mission.type];
       if (end.result === 'won') {
         const share = 1 + CALLS.bonus * (call.bonus?.() ?? mission.timeLeft / mission.timeLimit);
-        mission.reward = Math.round((mission.reward * share) / CALLS.round) * CALLS.round;
+        mission.reward = Math.round((mission.reward * share * pays) / CALLS.round) * CALLS.round;
         paid += mission.reward;
       }
       events.push({ t: 'missionEnd', mission: mission.id, text: end.text });
@@ -201,5 +203,7 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
     for (const { actor, slot } of cast) slots.put(slot, actor.x, actor.y, actor.z, actor.state);
     return { missions: [...running.map((c) => c.mission), ...finished.map((f) => f.mission)].map((m) => ({ ...m, target: { ...m.target } })), paid, credit };
   };
-  return { step, people, fires, jams, rafts, chasers, rushers, raftNear, carrying, get offered() { return offered; }, get heard() { return heard; }, get news() { return news; }, get met(): NewKind[] { return [...met]; }, get recent(): Kind[] { return [...recent]; } };
+  /** Are the first calls of the career over? */
+  const settled = (): boolean => offered >= CHINOOK.calmCalls && !running.some((c) => c.mission.id <= CHINOOK.calmCalls);
+  return { step, settled, people, fires, jams, rafts, chasers, rushers, raftNear, carrying, get offered() { return offered; }, get heard() { return heard; }, get news() { return news; }, get met(): NewKind[] { return [...met]; }, get recent(): Kind[] { return [...recent]; } };
 };

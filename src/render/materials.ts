@@ -1,17 +1,29 @@
 import * as THREE from 'three';
-import { FOG, FOG_END, FOG_START, LIGHT_GLSL, TREES_END, ZENITH, type Rgb } from './look.ts';
+import { FOG, FOG_END, FOG_START, LIGHT_GLSL, TREES_END, WARM_EAST, WARM_WEST, ZENITH, type Rgb } from './look.ts';
 
 const vec = ([r, g, b]: Rgb) => `vec3(${(r / 255).toFixed(4)}, ${(g / 255).toFixed(4)}, ${(b / 255).toFixed(4)})`;
+/** The air, shared by every material: how much Chinook there is, 0…1, and where the fog starts and ends in metres. */
+export const AIR: THREE.IUniform<THREE.Vector3> = { value: new THREE.Vector3(0, FOG_START, FOG_END) };
 export const FOG_GLSL = `
-  const vec3 FOG = ${vec(FOG)};
+  uniform vec3 uAir;
+  /** The foot of the sky in this direction. West is −x. */
+  vec3 rim(vec3 ray) {
+    float west = -ray.x / max(0.0001, length(ray.xz));
+    return mix(${vec(FOG)}, mix(${vec(WARM_EAST)}, ${vec(WARM_WEST)}, smoothstep(-0.2, 0.95, west)), uAir.x);
+  }
   /** Clear sky in this direction. Far things fade into it, so nothing stands out against the sky behind. */
   vec3 haze(vec3 ray) {
-    vec3 sky = mix(FOG, ${vec(ZENITH)}, pow(clamp(ray.y * 1.35, 0.0, 1.0), 0.65));
-    return mix(FOG, sky, smoothstep(-0.002, 0.006, ray.y / max(0.0001, length(ray.xz))));
+    vec3 foot = rim(ray);
+    vec3 sky = mix(foot, ${vec(ZENITH)}, pow(clamp(ray.y * 1.35, 0.0, 1.0), 0.65));
+    // Peach into blue would pass through grey, so in a Chinook a pale, clear blue lies between.
+    sky = mix(sky, mix(mix(foot, vec3(0.79, 0.88, 0.92), smoothstep(0.0, 0.11, ray.y)), ${vec(ZENITH)}, pow(clamp(ray.y * 1.35, 0.0, 1.0), 0.9)), uAir.x);
+    return mix(foot, sky, smoothstep(-0.002, 0.006, ray.y / max(0.0001, length(ray.xz))));
   }
+  /** Things are lit a little warmer in a Chinook. */
   vec3 fogged(vec3 color, vec3 toCamera) {
     float dist = length(toCamera);
-    return mix(color, haze(toCamera / dist), smoothstep(${FOG_START}.0, ${FOG_END}.0, dist));
+    vec3 lit = color * mix(vec3(1.0), vec3(1.09, 1.01, 0.86), uAir.x);
+    return mix(lit, haze(toCamera / dist), smoothstep(uAir.y, uAir.z, dist));
   }`;
 /** World position to camera, for fog that does not swim when the camera turns. */
 const VERTEX_HEAD = 'out vec3 vToCamera;';
@@ -21,7 +33,7 @@ const PLACE = `vec4 world = modelMatrix * vec4(position, 1.0);
 const FRAGMENT_HEAD = `in vec3 vToCamera; out vec4 outColor; ${FOG_GLSL}`;
 
 const shader = (vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform>, extra: THREE.ShaderMaterialParameters = {}) =>
-  new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms, ...extra });
+  new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms: { ...uniforms, uAir: AIR }, ...extra });
 
 /** Buildings, bridges and other textured solids: attributes position, uv and tint (see MeshData). */
 export const solidMaterial = (facades: THREE.Texture) => shader(
@@ -49,7 +61,7 @@ export const groundMaterial = (map: THREE.Texture, time: THREE.IUniform<number>)
     vec2 cell = floor(vSpot / vec2(3.0, 1.5));
     float ripple = sin(cell.x * 1.7 + cell.y * 2.3 + uTime * 1.6) * sin(cell.x * 0.6 - cell.y * 1.9 + uTime * 1.1);
     float glance = 1.0 - clamp(-vToCamera.y / d, 0.0, 1.0);
-    vec3 river = mix(color * (1.0 + 0.16 * ripple * (1.0 - smoothstep(300.0, 900.0, d))), FOG, 0.5 * glance * glance * glance);
+    vec3 river = mix(color * (1.0 + 0.16 * ripple * (1.0 - smoothstep(300.0, 900.0, d))), rim(vToCamera), 0.5 * glance * glance * glance);
     outColor = vec4(fogged(mix(color * vShade, river, water), vToCamera), 1.0);
   }`,
   { uMap: { value: map }, uTime: time },

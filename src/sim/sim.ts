@@ -1,6 +1,7 @@
 import { Surface, type CreateSim, type GameEvent, type Heli, type Input } from '../contracts/index.ts';
 import { createBucket } from './bucket.ts';
 import { contains, createDeckFinder, createPrismFinder, isPier, overlap, topAt, type Prism } from './buildings.ts';
+import { createChinook } from './chinook.ts';
 import { bill, crashed, gainReputation, loadCareer, luckOf, saveCareer } from './career.ts';
 import { ceilingOver, easeAtEdge, floorUnder, hitUnderside, hitWalls, slide, touchDown, type Contact, type WallHit } from './contact.ts';
 import { createFlight, loadOf, stepFlight, type Surroundings } from './flight.ts';
@@ -59,6 +60,9 @@ export const createSim: CreateSim = (world, seed, save) => {
   let water = 0, passengers = 0;
   const craft = () => career.hangar[career.flying]!;
   let tick = 0;
+  const weather = createChinook(luck);
+  /** Did the radio say something in the last step? */
+  let talked = false;
   /** Seconds until the wreck is replaced; 0 while flying. */
   let wreck = 0;
   let sinceTouch = 0;
@@ -198,13 +202,14 @@ export const createSim: CreateSim = (world, seed, save) => {
   return {
     step: (input) => {
       const events: GameEvent[] = [];
-      const wind = blow(s.pos, DT);
+      const { level: chinook, pays, text } = weather(director.settled(), talked, DT), { wind, push } = blow(s.pos, DT, chinook);
+      if (text) events.push({ t: 'update', mission: 0, text });
       const { x, z } = s.pos;
       const near = findPrisms(x, z, BODY.radius);
       const floor = floorUnder(world, near, x, z, { ...s.pos, down: true });
       const overWater = floor.roof === null && world.surfaceAt(x, z) === Surface.water;
       if (wreck > 0) fall(events);
-      else fly(input, { below: floor.y, above: ceilingOver(near, x, z, s.pos).y, canSit: !overWater, wind, terrainAt: world.heightAt, ...(floor.roof?.deck ? { deckAt } : {}), ...riverHelp(overWater, near) }, events);
+      else fly(input, { below: floor.y, above: ceilingOver(near, x, z, s.pos).y, canSit: !overWater, wind: push, chinook, terrainAt: world.heightAt, ...(floor.roof?.deck ? { deckAt } : {}), ...riverHelp(overWater, near) }, events);
       const jumped = events.some((e) => e.t === 'respawn');
 
       const offers = () => (atBase() ? offersFor(career, passengers > 0) : null);
@@ -228,7 +233,7 @@ export const createSim: CreateSim = (world, seed, save) => {
         ladder: ladderOut, shouting: !!input.megaphone && wreck === 0, grounded: s.grounded, wrecked: wreck > 0, model: model.name,
       };
       const { missions, paid, credit } = director.step({
-        heli, events, reputation: career.reputation, seats: model.seats, water: hang.landed, street: traffic.street,
+        heli, events, pays, reputation: career.reputation, seats: model.seats, water: hang.landed, street: traffic.street,
         waiting: s.grounded ? traffic.waitingNear(s.pos.x, s.pos.z, TRAFFIC.look) : 0, board: (people) => { passengers += people; },
       });
       heli.passengers = passengers;
@@ -239,6 +244,7 @@ export const createSim: CreateSim = (world, seed, save) => {
       career.met = director.met;
       career.recent = director.recent;
       gainReputation(career, credit);
+      talked = events.some((e) => 'text' in e && e.t !== 'order');
       const viewer = { pos: heli.pos, vel: heli.vel, jumped: tick === 0 || jumped };
       stepWalkers(viewer);
       const blocks: Obstacle[] = [{ ...heli.pos, y: heli.pos.y - GROUND.skids, r: TRAFFIC.heliRoom, low: TRAFFIC.heliLow }];
@@ -246,7 +252,7 @@ export const createSim: CreateSim = (world, seed, save) => {
       const chasers = director.chasers();
       const cars = traffic.step(viewer, blocks, director.jams(), chasers.length ? director.rushers() : []);
       return {
-        tick: ++tick, heli, missions, money: career.money, reputation: career.reputation, shop: offers(), wind, cars, people: crowd.flush(),
+        tick: ++tick, heli, missions, money: career.money, reputation: career.reputation, shop: offers(), wind, chinook, cars, people: crowd.flush(),
         rafts: director.rafts().map(({ id, pos, heading }) => ({ id, pos: { ...pos }, heading })), chasers: chasers.map(({ id, kind, body, color, x, y, z, heading }) => ({ id, kind, body, color, pos: { x, y, z }, heading })),
         fires: director.fires().map(({ building, at, radius, heat }) => ({ building, at: { ...at }, radius, heat: clamp(heat, 0, 1) })), events,
       };

@@ -118,6 +118,11 @@ const M5: Record<string, Case> = {
   'r6-won': { ...RAFT, raft: { ...BOW, sitting: 0 }, follow: 'chase', heli: { x: 350, up: 0, z: -725, heading: 2 }, mission: { ...raftCall, status: 'won' } },
   'p5-lost-end': { ...FIND, mission: { ...carCall, status: 'lost' } },
 };
+/** The Chinook coming in, over the west, from the cockpit, looking north past the towers, and looking east with it behind. */
+const CHINOOK: Record<string, Case> = Object.fromEntries(([
+  ['west', { follow: 'chase', heli: { x: 900, up: 170, z: 300, heading: 4.75 } }], ['cockpit', { follow: 'cockpit', heli: { x: -900, up: 120, z: 300, heading: 4.6 } }],
+  ['north', { cam: at(700, 230, 1500, -350, 90, -300), heli }], ['east', { cam: at(-2300, 160, 100, 0, 70, -100), heli }],
+] satisfies [string, Omit<Case, 'cars'>][]).flatMap(([name, setup]) => [0, 0.5, 1].map((chinook): [string, Case] => [`chinook-${name}-${chinook * 100}`, { ...setup, cars: 200, chinook, frames: 1100 }])));
 const CASES: Record<string, Case> = {
   'traffic-above': { cam: at(240, 125, -700, 90, 0, -930), heli, cars: 300 },
   'traffic-street': { cam: at(-651, 13, -500, -663, 7, -560), heli, cars: 300, reach: 260 },
@@ -148,6 +153,7 @@ const CASES: Record<string, Case> = {
   'narrow-hurry': { size: [700, 900], follow: 'cockpit', heli: { ...heli, heading: 1.9 }, cars: 200, crowd, mission: { ...call, timeLeft: 14 } },
   map: { follow: 'chase', heli, cars: 200, crowd, mission: call, map: true },
   'narrow-map': { size: [700, 900], follow: 'chase', heli, cars: 200, crowd, mission: far, map: true },
+  ...CHINOOK,
   ...FIRES,
   ...M5,
   ...WET,

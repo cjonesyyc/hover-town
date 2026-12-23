@@ -51,7 +51,7 @@ try {
     const gate = new Promise<void>((done) => { release = done; });
     let n = 0;
     await page.route('**/world/tiles/**', async (route) => { if (n++ % 2) await gate; await route.continue(); });
-    await page.goto(url, { waitUntil: 'commit' });
+    await page.goto(`${url}?play=1`, { waitUntil: 'commit' });
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${root}artifacts/release-loading.png` });
     const width = await page.evaluate(() => document.getElementById('progress')!.style.width);
@@ -67,7 +67,7 @@ try {
   for (const [name, pattern] of [['no-map', '**/world/**'], ['one-tile-missing', '**/world/tiles/8_5.json*']] as const) {
     const { page } = await open();
     await page.route(pattern, (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' }));
-    await page.goto(url);
+    await page.goto(`${url}?play=1`);
     await state(page, 'error');
     const message = (await page.getByRole('alert').textContent()) ?? '';
     say(/map could not be loaded/i.test(message) && !(await page.locator('#loading').isVisible()), `${name}: "${message}"`);
@@ -78,7 +78,7 @@ try {
   const SIZES = [[800, 600, 1], [1024, 640, 1], [1280, 720, 1], [1366, 657, 1], [1440, 800, 2], [1920, 960, 1], [2560, 1300, 1], [700, 900, 1], [390, 844, 3]] as const;
   await Promise.all(SIZES.map(async ([width, height, scale]) => {
     const { page, problems } = await open({ width, height }, scale);
-    await page.goto(url);
+    await page.goto(`${url}?play=1`);
     await state(page, 'ready');
     await page.screenshot({ path: `${root}artifacts/release-size-${width}x${height}.png`, scale: 'css' });
     await page.keyboard.press('Tab');

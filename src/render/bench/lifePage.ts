@@ -36,6 +36,8 @@ export interface Setup {
   money?: number;
   reputation?: number;
   wind?: { x: number; y: number; z: number };
+  /** 0…1 */
+  chinook?: number;
   /** Shares of a bucket that run in per second. */
   filling?: number;
   /** Presses of N. */
@@ -70,7 +72,7 @@ const start = async (s: Setup) => {
   });
   let mission = s.mission ? makeCall(s.mission, 1) : null;
   const others = (s.others ?? []).map((m, i) => makeCall(m!, i + 2));
-  const now = { money: s.money ?? 1240, reputation: s.reputation ?? 0, shop: s.shop ?? null, wind: s.wind ?? { x: 0, y: 0, z: 0 }, fires };
+  const now = { money: s.money ?? 1240, reputation: s.reputation ?? 0, shop: s.shop ?? null, wind: s.wind ?? { x: 0, y: 0, z: 0 }, chinook: s.chinook ?? 0, fires };
   let tick = 600;
   const chaseCars = s.chase ? madeUpCars(world, s.chase, s.chase.cars.length, 70) : null;
   let rafts: Raft[] = [], chasers: Chaser[] = [];
@@ -119,7 +121,7 @@ const start = async (s: Setup) => {
     run: async (frames: number) => { for (let i = 0; i < frames; i++) { await frame(); next(); } return view.stats(); },
     setMission: (change: Partial<Mission>) => { mission = mission && { ...mission, ...change }; },
     /** Changes the helicopter, the fires (by position in the list) or the rest of the snapshot. */
-    change: (h: Partial<Heli>, rest: Partial<Pick<Snapshot, 'money' | 'reputation' | 'shop' | 'fires'>> = {}) => { Object.assign(heli, h); Object.assign(now, rest); },
+    change: (h: Partial<Heli>, rest: Partial<Pick<Snapshot, 'money' | 'reputation' | 'shop' | 'fires' | 'chinook'>> = {}) => { Object.assign(heli, h); Object.assign(now, rest); },
     fires,
     tell: (events: GameEvent[]) => next(events),
     /** Time spent in the view's own code per frame while the helicopter flies on, in milliseconds. */

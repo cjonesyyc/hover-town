@@ -226,8 +226,8 @@ export const CRASH = {
   gravity: 9.8,
   /** 1/s. How fast the wreck loses its sideways speed. */
   drag: 1.5,
-  /** $ for the new helicopter; insurance pays the rest. It should sting, not ruin. */
-  price: 1000,
+  /** $ for the new helicopter; insurance pays the rest. It should sting, not ruin. It comes repaired and with a full tank, so it must cost more than 100 points of damage and a tank. */
+  price: 1300,
   /** Reputation lost. */
   reputation: 2,
 } as const;
@@ -250,8 +250,10 @@ export const FUEL = {
 export const SHOP = {
   /** $ for a full tank. A usual call burns a third to a half of one. */
   tank: 300,
-  /** $ per point of damage. */
-  repair: 20,
+  /** $ per point of damage. The worst one plus a full tank stays below the price of a crash. */
+  repair: 10,
+  /** 0…1. A repair never takes more than this share of the money. Below `mostBill`, so a poor pilot does better at base than in the ground too. */
+  mostRepair: 0.4,
   /** 0…1 of the tank missing, and points of damage, too little to be worth selling. */
   leastFuel: 0.01,
   leastDamage: 0.5,
@@ -307,6 +309,43 @@ export const WIND = {
   lookEvery: 0.25,
   /** 1/s. How hard wind pushes. Higher makes hovering real work. */
   push: 0.35,
+} as const;
+
+/** The warm west wind that comes over the mountains for a few minutes. An event to enjoy: a push along the way, and work beside towers. */
+export const CHINOOK = {
+  /** s of flying until the first one, and from the end of one to the next. */
+  firstSoonest: 300,
+  firstLatest: 480,
+  nextSoonest: 720,
+  nextLatest: 1200,
+  /** Calls of a career that it leaves in peace. */
+  calmCalls: 2,
+  /** s it lasts, rise and fall included, and s of each of those. */
+  shortest: 140,
+  longest: 240,
+  rise: 25,
+  /** s between the first radio line and the first breath of it. */
+  warning: 15,
+  /** s without radio lines before it is talked about, and s after which it is anyway. */
+  pause: 4,
+  pauseMost: 15,
+  /** Share paid on top for calls won while it blows. */
+  bonus: 0.2,
+  /** m/s of wind at its height, as flags and smoke show it. */
+  speed: 16,
+  /** m/s it adds to or takes from the speed over the ground at full stick. Higher makes the way home longer. */
+  carries: 12,
+  /** m/s of flying up to which it adds nothing, so lining up stays easy, and from which it adds all. */
+  slow: 6,
+  fast: 22,
+  /** m/s added to the strongest gusts in the open and beside a tower. */
+  gustOpen: 2.5,
+  gustTower: 4,
+  /** m/s added to the fastest drift back to the hover spot, and 1/s to how firmly: hands off, it holds as well as on other days. */
+  hoverSpeed: 2,
+  hoverEase: 0.7,
+  /** 0…1 of the steepest nose angle and bank that it leans into the wind in a hover. */
+  lean: 0.22,
 } as const;
 
 export const EDGE = {
@@ -552,7 +591,7 @@ export const SITE = {
 
 export const MEDEVAC = {
   /** $ */
-  pay: 800,
+  pay: 1250,
   /** m. Landing this close to the patient counts. */
   radius: 25,
   /** m between the patient's height and the skids, so a roof next door does not count. */
@@ -571,7 +610,7 @@ export const MEDEVAC = {
   /** m of flying that counts as difficulty 1, and the limits. */
   usual: 5500,
   easiest: 0.8,
-  hardest: 1.6,
+  hardest: 1.8,
   /** s of the patient's health lost per point of damage while aboard. A 10 m/s bump costs 36 s. */
   jolt: 1.5,
   /** s between complaints about it. */
@@ -600,7 +639,7 @@ export const MEDEVAC = {
 
 export const FIRE = {
   /** $ */
-  pay: 1200,
+  pay: 1400,
   /** m from the player to the water, at reputation 0 and at 100. */
   near: 300,
   far: 1500,
@@ -667,13 +706,13 @@ export const FIRE = {
   burnOut: 20,
   /** Difficulty and pay: m of flying that counts as 1, and the limits. */
   usual: 4000,
-  easiest: 1,
-  hardest: 1.6,
+  easiest: 0.7,
+  hardest: 2.4,
 } as const;
 
 export const JAM = {
   /** $ */
-  pay: 400,
+  pay: 620,
   /** m from the player. */
   near: 450,
   far: 1500,
@@ -705,11 +744,11 @@ export const JAM = {
   /** s. The wait never makes a call longer than this; one far away with a stop for fuel can be longer by itself. */
   longest: 600,
   /** 0…1. The smallest pay, as a share of the first. */
-  least: 0.5,
+  least: 0.7,
   /** Difficulty and pay. */
   usual: 1800,
   easiest: 1,
-  hardest: 1.6,
+  hardest: 2.2,
 } as const;
 
 export const RIVER = {
@@ -736,8 +775,8 @@ export const RIVER = {
 
 export const RESCUE = {
   /** $ for the first person and for each one more. */
-  pay: 620,
-  payEach: 160,
+  pay: 560,
+  payEach: 130,
   /** m from the player to the raft, at reputation 0 and at 100. */
   near: 450,
   far: 2000,
@@ -756,7 +795,7 @@ export const RESCUE = {
   /** m of flying that counts as difficulty 1, and the limits. */
   usual: 2200,
   easiest: 0.9,
-  hardest: 1.5,
+  hardest: 1.9,
 
   /** m to the side at which people can reach the ladder. Wider is easier. */
   radius: 9,
@@ -822,6 +861,8 @@ export const RESCUE = {
   settle: 0.015,
   /** s after the first warning in which it cannot tip, and how far it goes then, 0…1. */
   mercy: 4,
+  /** s between radio lines about it, so that the news of a tipped raft never has to queue behind them. */
+  scold: 25,
   nearly: 0.7,
 
   /** m to the landing place on the bank: how close counts, from how far it is looked for, and room around it. */
@@ -880,7 +921,7 @@ export const CHASE = {
 
 export const PURSUIT = {
   /** $ */
-  pay: 800,
+  pay: 1250,
   /** m from the player to the car, at reputation 0 and at 100. */
   near: 620,
   far: 1800,
@@ -895,7 +936,7 @@ export const PURSUIT = {
   /** m of flying that counts as difficulty 1, and the limits. */
   usual: 1600,
   easiest: 0.9,
-  hardest: 1.5,
+  hardest: 1.8,
   /** s to find it, on top of the flying. */
   overhead: 100,
   /** s in the circle without finding it after which somebody saw it, and the smallest the circle gets. */

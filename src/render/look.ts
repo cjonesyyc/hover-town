@@ -5,10 +5,16 @@ export type Rgb = readonly [number, number, number];
 export const PIXEL_HEIGHT = 270;
 export const FOG_START = 1800;
 export const FOG_END = 3500;
+/** The same with the Chinook at its height, when the air is clear. */
+export const CLEAR_START = 2600;
+export const CLEAR_END = 4200;
 export const TREES_END = 1500;
 
 export const FOG: Rgb = [190, 211, 222];
 export const ZENITH: Rgb = [58, 116, 190];
+/** The foot of the sky in a Chinook: to the west the warm band under the arch, elsewhere clear and pale. */
+export const WARM_WEST: Rgb = [246, 208, 150];
+export const WARM_EAST: Rgb = [206, 216, 218];
 
 /** Mid-afternoon sun in the south-west. Unit vector towards the sun. */
 const SUN_LENGTH = Math.hypot(-1, 1.7, 1.25);
