@@ -1,6 +1,7 @@
 // Which building parts start above the ground: skywalks and the Calgary Tower pod.
 import { area, boxOf, clipHalfPlane, inPolygon, insidePoints, orientedBox, polygonArea, type Polygon } from './lib/geo.ts';
 import { Grid } from './lib/spatial.ts';
+import type { RoadClass } from '../src/contracts/types.ts';
 import type { Point } from './network.ts';
 
 /** A prism in world x/z. Heights are elevations in metres. */
@@ -97,6 +98,38 @@ export const corridorsOf = (skywalks: readonly Skywalk[], roads: Grid<Street>): 
       halfLength: (to - from) / 2 + BEYOND, halfWidth: width / 2 + BESIDE, clearance: walk.clearance,
     }];
   }));
+
+/** Half the width cars need: the middle of their lane (src/sim tuning) and a metre more. */
+const LANES: Partial<Record<RoadClass, number>> = { highway: 4.5, major: 4.3, minor: 3.3 };
+/** A building over less of the lanes than this is left alone (m²). */
+export const OVERHANG = 3;
+const PIECE = 12;
+
+/**
+ * The lanes of every named street on the ground, in short lengths. Where a footprint covers them the City's
+ * outline is the roof of something that reaches out over the street, not a wall standing in it.
+ */
+export const laneCorridors = (streets: readonly { cls: RoadClass; name: string; pts: Point[]; h?: unknown }[]): Corridor[] =>
+  streets.flatMap(({ cls, name, pts, h }) => {
+    const halfWidth = LANES[cls];
+    if (h || !name || !halfWidth) return [];
+    return pts.slice(1).flatMap((b, i) => {
+      const a = pts[i]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!length) return [];
+      const ux = (b[0] - a[0]) / length, uz = (b[1] - a[1]) / length;
+      const count = Math.ceil(length / PIECE);
+      return Array.from({ length: count }, (_, k): Corridor => {
+        const middle = ((k + 0.5) * length) / count;
+        return { cx: a[0] + ux * middle, cz: a[1] + uz * middle, ux, uz, halfLength: length / count / 2 + 0.5, halfWidth, clearance: GUESSED_CLEARANCE };
+      });
+    });
+  });
+
+/** How much of these parts, on the ground, stands on the corridors (m²). */
+export const laneOverlap = (parts: readonly Part[], corridors: Grid<Corridor>) => corridors.near(boxOf(parts.flatMap((p) => p.outer)))
+  .reduce((total, corridor) => total + parts.filter((p) => p.bottom === undefined)
+    .reduce((sum, p) => sum + splitPart(p, corridor).inside.reduce((n, q) => n + polygonArea(q), 0), 0), 0);
 
 /**
  * Cuts a part by a rectangle: the piece inside, and up to four outside. The sides are cut first, so no

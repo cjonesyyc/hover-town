@@ -9,7 +9,7 @@ import { cached, cachedPages, soqlUrl } from './lib/download.ts';
 import { mergeFaces, parseFaces, type Face, type Loop } from './lib/faces.ts';
 import { area, boxOf, centroid, inPolygon, inRing, insidePoints, polygonArea, ringDistance, simplify, toTileRing, type Box, type Polygon } from './lib/geo.ts';
 import type { Grid } from './lib/spatial.ts';
-import { clearStreets, raiseSkywalks, raiseTowerPod, type Corridor, type Part, type RaiseContext, type Raised } from './raised.ts';
+import { clearStreets, laneOverlap, OVERHANG, raiseSkywalks, raiseTowerPod, type Corridor, type Part, type RaiseContext, type Raised } from './raised.ts';
 import { RAW_DIR } from './lib/paths.ts';
 
 const DATA_3D = 'cchr-krqg';
@@ -327,6 +327,7 @@ export type Outcome =
 export interface AssembleInput {
   raise: RaiseContext;
   corridors: Grid<Corridor>;
+  lanes: Grid<Corridor>;
   records: readonly Record3D[];
   outlines: readonly Outline[];
   joined: readonly (number | undefined)[];
@@ -335,9 +336,10 @@ export interface AssembleInput {
   heightAt: (x: number, z: number) => number;
 }
 
-export const assemble = ({ records, outlines, joined, need, polygons, heightAt, raise, corridors }: AssembleInput) => {
+export const assemble = ({ records, outlines, joined, need, polygons, heightAt, raise, corridors, lanes }: AssembleInput) => {
   const lifted: (Raised & { id: string })[] = [];
-  let unsure = 0, high = 0, cut = 0;
+  let unsure = 0, high = 0, cut = 0, trimmed = 0;
+  const overhung = new Set<Outcome["id"]>();
   const repairs = { openChains: 0, thinFaces: 0, partsTooLow: 0, baseLowered: 0, noRoofFace: 0, mastsAdded: 0 };
   const outcomes = records.map((record, n): Outcome => {
     const id = record.struct_id;
@@ -388,6 +390,14 @@ export const assemble = ({ records, outlines, joined, need, polygons, heightAt, 
       shaped = open.parts;
       cut += open.removed;
       lifted.push(...open.raised.map((r) => ({ ...r, id })));
+      // Landmarks are drawn by hand and left as they are.
+      if (!landmark && shaped.length && laneOverlap(shaped, lanes) >= OVERHANG) {
+        const clear = clearStreets(shaped, lanes, raise.elevationAt);
+        shaped = clear.parts;
+        trimmed += clear.removed;
+        overhung.add(id);
+        lifted.push(...clear.raised.map((r) => ({ ...r, id })));
+      }
     }
     if (!shaped.length) return { id, dropped: 'entirely below the clearance of a street under a Plus 15 span' };
 
@@ -421,5 +431,5 @@ export const assemble = ({ records, outlines, joined, need, polygons, heightAt, 
     };
     return { id, built: { building, ix, iz, record }, source };
   });
-  return { outcomes, repairs, lifted, unsure, high, cut };
+  return { outcomes, repairs, lifted, unsure, high, cut, overhung, trimmed };
 };

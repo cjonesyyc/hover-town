@@ -11,6 +11,9 @@ const LOWEST = 2.5;
 const HALF_LONG = 0.7;
 const WIDE = 0.7;
 const CELL = 100;
+/** Bridges side by side, at most this far apart in height and across, have their piers in one row. */
+const LEVEL = 1.5;
+const BESIDE = 12;
 
 interface Piece { road: RoadLine; ax: number; az: number; bx: number; bz: number; ah?: number; bh?: number }
 
@@ -57,6 +60,21 @@ export const addPiers = (tiles: readonly TileData[], heightAt: (x: number, z: nu
       return (ah === undefined ? ground : ah + (bh! - ah) * t) < top - 2;
     });
 
+  /** Piers placed so far, by cell. */
+  const rows = new Map<string, { x: number; z: number; top: number; ux: number; uz: number; reach: number }[]>();
+  /** How far along this deck, from here, the pier row of a bridge beside it stands; null without one. */
+  const row = (x: number, z: number, top: number, ux: number, uz: number, side: number): number | null => {
+    let best: number | null = null;
+    for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) for (const p of rows.get(`${Math.floor(x / CELL) + k},${Math.floor(z / CELL) + j}`) ?? []) {
+      const dx = p.x - x, dz = p.z - z, on = dx * ux + dz * uz;
+      if (Math.abs(p.top - top) > LEVEL || Math.abs(p.ux * ux + p.uz * uz) < 0.94 || Math.abs(on) > EVERY / 2) continue;
+      const across = Math.abs(dz * ux - dx * uz);
+      if (across < 0.5 || across > side + p.reach + BESIDE) continue;
+      if (best === null || Math.abs(on) < Math.abs(best)) best = on;
+    }
+    return best;
+  };
+
   let id = 0;
   for (const tile of tiles) {
     const { ox, oz } = tileOrigin(tile.ix, tile.iz);
@@ -70,9 +88,21 @@ export const addPiers = (tiles: readonly TileData[], heightAt: (x: number, z: nu
       for (let i = 1; i < at.length; i++) along.push(along[i - 1]! + Math.hypot(at[i]!.x - at[i - 1]!.x, at[i]!.z - at[i - 1]!.z));
       const total = along.at(-1)!;
       const count = Math.round(total / EVERY);
-      for (let n = 0; n < count; n++) for (const shift of [0, 4, -4, 8, -8]) {
-        const where = ((n + 0.5) / count) * total + shift;
+      const stood: number[] = [];
+      for (let n = 0; n < count; n++) for (const shift of [0, 0, 4, -4, 8, -8].map((v, k) => (k ? v : null))) {
+        let where = ((n + 0.5) / count) * total + (shift ?? 0);
+        if (shift === null) {
+          let i = 0;
+          while (i + 2 < at.length && where > along[i + 1]!) i++;
+          const a = at[i]!, b = at[i + 1]!, l = along[i + 1]! - along[i]! || 1, t = (where - along[i]!) / l;
+          const beside = row(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, a.y + (b.y - a.y) * t - UNDER, (b.x - a.x) / l, (b.z - a.z) / l, (width / 2) * WIDE);
+          if (beside === null) continue;
+          where += beside;
+          // Two of its own places may be nearest to the same row.
+          if (stood.some((s) => Math.abs(s - where) < 1)) break;
+        }
         if (where < 2 || where > total - 2) continue;
+        if (stood.some((s) => Math.abs(s - where) < EVERY / 3)) continue;
         let i = 0;
         while (i + 2 < at.length && where > along[i + 1]!) i++;
         const a = at[i]!, b = at[i + 1]!, l = along[i + 1]! - along[i]! || 1, t = (where - along[i]!) / l;
@@ -86,6 +116,11 @@ export const addPiers = (tiles: readonly TileData[], heightAt: (x: number, z: nu
         const ring = [corner(1, -1), corner(1, 1), corner(-1, 1), corner(-1, -1)].flat().map((v) => Math.round(v * 10));
         const foot = Math.min(ground, ...spots.map(([sx, sz]) => heightAt(sx, sz))) - 1;
         tile.piers.push({ id: --id, kind: 'other', base: Math.floor(foot * 10), parts: [{ ring, top: Math.round(top * 10) }] });
+        stood.push(where);
+        const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`, placed = { x, z, top, ux, uz, reach: side };
+        const list = rows.get(key);
+        if (list) list.push(placed);
+        else rows.set(key, [placed]);
         break;
       }
     }

@@ -762,6 +762,8 @@ export const RIVER = {
   /** How much a raft prefers the middle, and the m from the bank that count as the middle. */
   middle: 4,
   wide: 45,
+  /** m the water may rise anywhere further down the way: the map's heights are not perfectly smooth. More would let a raft float up the river. */
+  uphill: 0.3,
   /** How often the way is smoothed. More cuts corners. */
   smooth: 14,
   /** m between the points at which the way is checked for real. */

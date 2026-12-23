@@ -42,6 +42,8 @@ interface Car {
   /** Seconds it has stood still, and seconds left of squeezing past others after standing too long. */
   still: number;
   pushy: number;
+  /** Seconds it has stood although it was let into the junction, however often it gave that up and was let in again. */
+  denied: number;
   /** The nearest car across the way when it last looked. */
   crossing: { d: number; v: number };
   /** False when there is no space beyond the junction, so others need not let it go first. */
@@ -273,7 +275,7 @@ export const createTraffic = (world: World, seed: number) => {
     const blocked = blockedIn(car);
     if (blocked < Infinity) speed = Math.min(speed, slowing(0, blocked - TRAFFIC.length / 2 - 1) * (blocked > TRAFFIC.length / 2 + 1 ? 1 : 0));
 
-    car.pushy = car.still > TRAFFIC.pushAfter ? 4 : car.pushy - DT;
+    car.pushy = Math.max(car.still, car.denied) > TRAFFIC.pushAfter ? 4 : car.pushy - DT;
     // Not even then through cars that are stuck in a jam: they wait until it clears.
     if (car.pushy <= 0 || knots.length) {
       const other = car.crossing;
@@ -322,6 +324,7 @@ export const createTraffic = (world: World, seed: number) => {
     if (car.stuck) speed = 0;
     car.v = Math.max(0, car.v + clamp(speed - car.v, -TRAFFIC.brakeHard * DT, TRAFFIC.accel * DT));
     car.still = car.v < 0.1 ? car.still + DT : 0;
+    car.denied = car.v > 0.5 || car.stuck ? 0 : car.v < 0.1 && next && car.holding === next ? car.denied + DT : car.denied;
     const moved = car.v * DT;
     car.crossing.d -= moved;
     const near = moved > 0 ? rushers.filter((r) => Math.abs(r.x - car.x) < 8 && Math.abs(r.z - car.z) < 8 && Math.abs(r.y - car.y) < 2.5) : [];
@@ -382,7 +385,7 @@ export const createTraffic = (world: World, seed: number) => {
     const car: Car = {
       slot, lane, s, v, keen, x: at.x, y: 0, z: at.z,
       heading: headingOf(at.ux, at.uz), aside: 0, lift: roads.cover(lane.path, s), pushy: 0, crossing: { d: Infinity, v: 0 },
-      via: null, next: null, holding: null, wait: 0, sinceTry: 0, still: 0, room: true, prior: null, gone: false, stuck: null, freed: null,
+      via: null, next: null, holding: null, wait: 0, sinceTry: 0, still: 0, denied: 0, room: true, prior: null, gone: false, stuck: null, freed: null,
     };
     car.y = roads.heightAt(at) + car.lift;
     car.next = plan(car, false);

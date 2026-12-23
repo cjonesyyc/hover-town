@@ -17,7 +17,7 @@ import { writeManifest } from './manifest.ts';
 import { WIDTH } from './network.ts';
 import { peaceBridge, peaceTube } from './peace.ts';
 import { buildPlaces, createSite, worldRings } from './places.ts';
-import { corridorRing, corridorsOf, GUESSED_CLEARANCE, HELICOPTER_GAP, roadInside, type Corridor, type RaiseContext, type Skywalk, type Street } from './raised.ts';
+import { corridorRing, corridorsOf, GUESSED_CLEARANCE, HELICOPTER_GAP, laneCorridors, roadInside, type Corridor, type RaiseContext, type Skywalk, type Street } from './raised.ts';
 import { addRoads, buildRoads, pavedStrips } from './roads.ts';
 import { loadBridgeRows, loadCommunityRows, loadLandUseRows, loadParkRows, loadPlus15Rows, loadRoadRows, loadSourceDates, loadTrackRows, loadTreeRows, nearMap, polygonsOf } from './sources.ts';
 import { WORLD_DIR } from './lib/paths.ts';
@@ -81,6 +81,8 @@ for (const { cls, pts, h } of network.streets) {
 const raise: RaiseContext = { skywalks, roads: streets, elevationAt: (x, z) => heightAt(x, z) + ORIGIN.elevation };
 const corridors = new Grid<Corridor>(100);
 for (const corridor of corridorsOf(skywalkList, streets)) corridors.add(boxOf(corridorRing(corridor)), corridor);
+const lanes = new Grid<Corridor>(100);
+for (const corridor of laneCorridors(network.streets)) lanes.add(boxOf(corridorRing(corridor)), corridor);
 
 const records = only
   ? allRecords.filter((r) => {
@@ -92,7 +94,7 @@ const joined = joinOutlines(records, outlines);
 const need = needPolygon(records, outlines, joined, (outline) =>
   roadInside(outline, streets) >= 2 || skywalks.near(outline.box).some((w) => insidePoints(w.polygon).some(([x, z]) => inPolygon(outline, x, z))));
 const { polygons, bytes } = await loadPolygons([...need.keys()]);
-const { outcomes, repairs, lifted, unsure, high, cut } = assemble({ records, outlines, joined, need, polygons, heightAt, raise, corridors });
+const { outcomes, repairs, lifted, unsure, high, cut, overhung, trimmed } = assemble({ records, outlines, joined, need, polygons, heightAt, raise, corridors, lanes });
 const count = <T>(items: readonly T[], key: (item: T) => string) => {
   const counts: Record<string, number> = {};
   for (const item of items) counts[key(item)] = (counts[key(item)] ?? 0) + 1;
@@ -118,6 +120,8 @@ console.log(`raised: ${low.length} of them start less than ${GUESSED_CLEARANCE} 
   + `(${low.filter((l) => l.gap < HELICOPTER_GAP).length} under the ${HELICOPTER_GAP} m the helicopter needs), in ${new Set(low.map((l) => l.id)).size} buildings: ${count(low, (l) => l.how) || 'none'}`);
 console.log(`raised: ${skywalkList.length} Plus 15 bridges near the map (${guessedClearances} without a posted clearance, given ${GUESSED_CLEARANCE} m); `
   + `${unsure} parts over a street were left solid (not narrow or low enough to call a skywalk)`);
+console.log(`raised: ${overhung.size} buildings stand over the traffic lanes of a named street: that strip starts ${GUESSED_CLEARANCE} m up `
+  + `(${trimmed} pieces too low for that were cut away)`);
 console.log(`raised: ${cut} pieces lower than the clearance were cut out of streets under Plus 15 spans`);
 console.log(`raised: ${high} parts whose walls stop high up, with no street or skywalk to show open air, were left solid`);
 

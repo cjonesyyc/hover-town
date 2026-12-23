@@ -10,7 +10,8 @@ const AREA_COLOR: Record<AreaKind, string> = {
   residential: '#93985a', commercial: '#a39e92', industrial: '#a89674', park: '#6c9344', rail: '#7d6c5c', water: '#2b8791',
 };
 const AREA_ORDER: AreaKind[] = ['residential', 'commercial', 'industrial', 'park', 'rail', 'water'];
-const ROAD_COLOR: Record<RoadClass, string> = { highway: '#56585e', major: '#5c5d61', minor: '#67676a', lane: '#8d8674', path: '#cbbd94' };
+/** Highways and major roads share one grey: on bridges they lie across each other at the same height. */
+export const ROAD_COLOR: Record<RoadClass, string> = { highway: '#595b60', major: '#595b60', minor: '#67676a', lane: '#8d8674', path: '#c3b898' };
 const ROAD_ORDER: RoadClass[] = ['path', 'lane', 'minor', 'major', 'highway'];
 /** Metres of sidewalk or shoulder on each side. */
 const EDGE: Record<RoadClass, number> = { highway: 1.5, major: 2.5, minor: 2, lane: 0, path: 0 };
@@ -71,6 +72,8 @@ const weather = (data: Uint8ClampedArray, size: number, ix: number, iz: number) 
 export type GroundJob = Pick<TileData, 'ix' | 'iz' | 'areas' | 'roads'> & {
   /** Roads of neighbouring tiles that may reach over the border, in this tile's coordinates. */
   nearby: RoadLine[];
+  /** Where bridges lie on or just above the ground: the road and its verge are painted underneath. */
+  low: RoadLine[];
   /** How built-up the ground is, 0…255: see urban.ts. */
   urban: Uint8Array;
 };
@@ -97,7 +100,7 @@ export const paintGround = (job: GroundJob, size: number): Uint8Array<ArrayBuffe
     ctx.fillStyle = AREA_COLOR[kind];
     ctx.fill('evenodd');
   }
-  drawRoads(ctx, [...job.roads, ...job.nearby]);
+  drawRoads(ctx, [...job.roads, ...job.nearby, ...job.low]);
   const { data } = ctx.getImageData(0, 0, size, size);
   weather(data, size, job.ix, job.iz);
   return new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength);

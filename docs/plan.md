@@ -39,7 +39,7 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 - [x] **R10** Bridge piers spaced along the whole road (none appear on real bridges); pad markings at base and hospital; downtown ground less like sand; triangles under 1.5 million (now 1.555)
 - The Peace Bridge has no data at all, so R5 models it by hand. The Saddledome needs its saddle roof.
 - `tests/e2e/world.ts` has a working loader for I1 to start from.
-- Later: 584 m of road still runs into 36 buildings (validator lists them); 13 spots with overlapping parallel bridge decks; river beyond the map edge; one 48 ms frame seen after a respawn
+- Later: river beyond the map edge; one 48 ms frame seen after a respawn
 
 - Later: hitting a bridge side at 20 m/s costs about 54 damage, maybe harsh; the camera can swing to the side under bridges; Safari, Firefox, gamepads and slower laptops are untested
 
@@ -57,7 +57,6 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 - [x] **V2** Medevac played start to finish in the browser
 
 - Done from user notes: no lane markings on any road or bridge; radar and map drawn at screen resolution so icons glide; call lines say what is wrong first, then the joke
-- Later (world-data): buildings standing on 9 Avenue (x 438 to 592) and near (-1538,-269); traffic avoids those lanes until the map is corrected
 - Later (gameplay): about 7 km of highway lanes that run off the map get no cars; the delivered patient cheers until out of range; `World.treesNear` so patients never lie under a tree
 
 ## M4 – Full loop
@@ -90,11 +89,25 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 - [x] **R9** Title, controls, settings and credits with attribution
 - [x] **G8** Chinook weather event; balance pass
 - [x] **V4** Performance, load size, Safari and Firefox
-- [x] **I2** (main) Static build for Netlify (`netlify.toml`), not deployed yet
+- [x] **I2** (main) Static build for Netlify (`netlify.toml`). Online since 2026-12-23 at https://hovertown.netlify.app, public (your choice)
 
-- Checked in Chrome and in Playwright's Firefox and WebKit engines, not in real Safari or Firefox, nor on a real Netlify site
+- Checked in Chrome and in Playwright's Firefox and WebKit engines, not in real Safari or Firefox. The live site is checked with `node tests/e2e/live.ts`
+- Netlify's free plan puts its badge in the bottom right corner; it stays visible (your choice) and the figures stand above it. It is allowed by hash in `netlify.toml`; if Netlify changes it, the live check fails
 - First visit downloads 5.76 MB; playable in 4.5 s at 20 Mbit/s, 11 s at 5 Mbit/s (local host, 40 ms delay)
 - Later (renderer, main): a gamepad flies but cannot work the menus or pause; nothing on screen shows the Chinook's extra 20% after the radio line; Safari may delete saves after about a week without a visit
+
+## Clean-up before M7 (user request, 2026-12-23)
+- [x] **C1** (world-data) Bridges and roads: heights, joins, stubs, doubled or missing pieces, over the whole map
+- [x] **C2** (renderer) Bridges and roads drawn cleanly: one deck where decks run side by side, smooth ends, sensible piers. *Check:* before and after pictures of every river bridge
+- Also fixed on the way: cars merging side by side could wait for each other forever; some rafts drifted up the river; a medevac now never needs more than one full tank
+- `pipeline/audit.ts` counts bridge and road faults, and the validator fails if they grow. `node tests/e2e/roadtour.ts x,z,height,bearing` photographs any spot
+- Later (world-data): the bridge at (-962,2999) ends with the map; dark wedges at (-3480,-80); a flat piece near (530,1330); a footbridge at (-5067,507) stops short of its building; cars overhang the deck at (870,-670) and (3320,-345); 350 m of unnamed access road still runs into 28 buildings
+
+## Landmarks, second set (user request, 2026-12-23), after the clean-up
+- [ ] **L1** (renderer) Six more buildings made to look like the real ones: Central Library, City Hall (old sandstone hall and the Municipal Building), Studio Bell, Brookfield Place, Suncor Energy Centre, Eighth Avenue Place. No company logos or signs. *Check:* pictures of each beside public descriptions; collision still fits the shape; 60 fps
+  - Likely records, matched by place, size and height (confirm in pictures): library 2371932 (644,-81); old City Hall 1375573 (478,-146); Municipal Building 1562164 (524,-89); Studio Bell 2333621 (803,20) and 1004799 (745,18), its bridge 2675911 (764,15); Brookfield Place 2300928 (-127,-270); Suncor Energy Centre 1557082 (15,-355); Eighth Avenue Place 2482127 (-616,-67)
+
+**Gate – you fly around them.** Then maybe: BMO Centre, Centre Street Bridge arches and lions, Reconciliation Bridge, Palliser, SAIT Heritage Hall.
 
 ## M7 – Bigger map (first big update, after release)
 Not broken into tasks yet. Adds the airport, Peter Lougheed hospital and an air taxi mission.
@@ -112,7 +125,6 @@ Custom flight code instead of a physics engine · City data only · world built 
 | Question | Assumed until you say otherwise | Needed by |
 |---|---|---|
 | Phones | Not supported at first | M6 |
-| Public or private (host: Netlify, your choice) | Not online until you say so | Going online |
 
 ## Main risks
 | Risk | Response |

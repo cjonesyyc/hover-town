@@ -65,7 +65,9 @@ Verified on `S1624015.asc`: 863 × 868 cells, 2 m, corner (−6701, 5655671), no
 
 ## Roads and bridges
 - The centreline shares a vertex where roads cross at different levels, so an overpass looks like a junction. The Bridges dataset's names separate them (103 split).
-- About 6.8 km of ramps and approaches have guessed deck heights; the pipeline prints the list.
+- Over 13 km of ramps and approaches have guessed deck heights; the pipeline prints the list.
+- Decks are stretched tight over what they must clear (`decks.ts`). Four interchanges have their levels set by hand there, because the City's bridge records make the levels climb on each other.
+- Sidewalks are mapped 1 to 4 m off their road; `sidewalks.ts` moves those on bridges against the road's edge. `footbridges.ts` rebuilds footbridges as one span with plain ends or a ramp.
 
 ## Known limits
 - LRT is drawn at ground level only: no tunnels and no LRT bridges.

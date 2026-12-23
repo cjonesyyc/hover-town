@@ -3,6 +3,9 @@ import { TILE_SIZE, TILES_X, TILES_Z, tileOrigin, WORLD_BOUNDS } from '../src/co
 import type { RoadClass, RoadGraph, TileData } from '../src/contracts/types.ts';
 import { deriveDecks, readBridges, separateGrades, type Terrain } from './decks.ts';
 import type { Polygon } from './lib/geo.ts';
+import type { Span } from './footbridges.ts';
+import { joinSidewalks } from './sidewalks.ts';
+import { Grid } from './lib/spatial.ts';
 import { buildNetwork, clipSegment, readLines, snapEnds, SPEED, WIDTH, type Piece, type Point } from './network.ts';
 import type { BridgeRow, RoadRow } from './sources.ts';
 import { tileIndex } from './tiles.ts';
@@ -10,6 +13,12 @@ import { tileIndex } from './tiles.ts';
 /** A stretch of road that is all on the ground or all on a deck. `h` is world y per point. */
 export interface Run { cls: RoadClass; name: string; pts: Point[]; h?: number[]; width?: number; landmark?: string }
 export interface Roads { runs: Run[]; graph: RoadGraph; report: string[] }
+
+/** Lines the City stops short: the end at `end` is carried on to `to`. */
+const EXTENDED: { end: Point; to: Point; why: string }[] = [
+  { end: [1122, 688], to: [1158, 693], why: 'Agriculture Trail\'s Elbow bridge (383.214) ends on the lip of the east bank with no road '
+    + 'mapped beyond; 36 m more lets the deck come down to the ground' },
+];
 
 const round = (v: number) => Math.round(v * 10) / 10 || 0;
 
@@ -19,11 +28,14 @@ const round = (v: number) => Math.round(v * 10) / 10 || 0;
  */
 export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly BridgeRow[], terrain: Terrain) => {
   const { lines, unknown, outside } = readLines(rows);
+  for (const { end, to } of EXTENDED) {
+    for (const line of lines) if (Math.hypot(line.pts.at(-1)![0] - end[0], line.pts.at(-1)![1] - end[1]) < 2 && line.cls !== 'path') line.pts.push([...to]);
+  }
   const snapped = snapEnds(lines);
   const bridges = readBridges(bridgeRows);
   const grades = separateGrades(lines, bridges);
   const net = buildNetwork(lines, grades.separated);
-  const { h, deck, why, stats } = deriveDecks(net, bridges, terrain);
+  const { h, deck, why, stats, hanging, feet } = deriveDecks(net, bridges, terrain);
   const { x, z } = net;
   const point = (i: number): Point => [x[i]!, z[i]!];
   const distance = (a: number, b: number) => Math.hypot(x[b]! - x[a]!, z[b]! - z[a]!);
@@ -47,7 +59,15 @@ export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly Bridge
 
   const finish = (inside: (x: number, z: number) => boolean): Roads => {
   let hidden = 0, hiddenLength = 0;
-  const pieces = net.pieces.filter(({ name, cls, ids }) => {
+  let bits = 0;
+  const kept = net.pieces.filter((piece) => {
+    if (hanging.has(piece) || feet.hidden.has(piece)) return false;
+    // A line that goes out and straight back (the City has a few, a metre or two long).
+    const loop = piece.ids[0] === piece.ids.at(-1) && piece.ids.reduce((sum, id, i) => (i ? sum + distance(piece.ids[i - 1]!, id) : 0), 0) < 10;
+    if (loop) bits++;
+    return !loop;
+  });
+  const pieces = kept.filter(({ name, cls, ids }) => {
     if (name || cls === 'path' || ids.some((i) => deck[i])) return true;
     let total = 0, within = 0;
     for (let i = 1; i < ids.length; i++) {
@@ -63,7 +83,11 @@ export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly Bridge
     hiddenLength += total;
     return false;
   });
-  const runs = runsOf(pieces);
+  const { runs: once, covered } = withoutCopies(runsOf(pieces));
+  // Drawing only: the graph is made from the pieces, not from these runs.
+  const { runs, moved, links } = joinSidewalks(once, terrain);
+  const spans = feet.spans.map((span) => endBeforeBuildings(span, inside));
+  runs.push(...spans.map(({ run }): Run => run));
 
   // The driving graph: every piece but pedestrian bridges, keeping the largest connected part.
   const drivable = pieces.filter((p) => p.cls !== 'path');
@@ -126,6 +150,11 @@ export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly Bridge
     `roads: ${rows.length} records read, ${lines.length} lines inside the map (${outside} lines outside it, skipped`
       + `${Object.keys(unknown).length ? `; unknown classes skipped: ${JSON.stringify(unknown)}` : ''})`,
     `roads: ${hidden} unnamed pieces mostly inside a building (${hiddenLength} m, parkade ramps and the like) left out`,
+    `roads: ${moved} sidewalk points brought in to meet their bridge's deck; ${links} short links across or between sidewalks left out`,
+    `roads: ${feet.spans.length} footbridges over roads rebuilt from ${[...feet.hidden].filter((p) => p.cls === 'path').length - feet.crosswalks} path pieces `
+      + `(${spans.filter((s) => s.cut).length} ends stopped short of a building); ${feet.crosswalks} crossings between a bridge's sidewalks left out`,
+    `roads: ${hanging.size} pieces of short footpath or unnamed road that end in mid-air left out; ${bits} loops under 10 m left out`,
+    `roads: ${Math.round(covered)} m of deck drawn under another deck at the same height left out of the tiles (still in graph.json)`,
     `roads: ${snapped} loose ends within 5 m of another road joined to it; ${pieces.length} pieces between junctions`,
     `roads: ${(100 * mainLength / total).toFixed(2)}% of ${km(total)} km drivable is one network; `
       + `${dropped.length} disconnected groups (${km(total - mainLength)} km, longest ${km(Math.max(0, ...dropped.map((d) => d[1])))} km) left out of graph.json but still drawn`,
@@ -140,6 +169,80 @@ export const buildRoads = (rows: readonly RoadRow[], bridgeRows: readonly Bridge
   return { runs, graph, report };
   };
   return { streets: runsOf(net.pieces), finish };
+};
+
+/** A footbridge ends with a wall where it would otherwise run into a building. */
+const endBeforeBuildings = ({ pts, h, from, to }: Span, inside: (x: number, z: number) => boolean) => {
+  const keep: [Point, number][] = pts.map((p, i) => [p, h[i]!]);
+  let cut = 0;
+  /** Walks outwards from the road and returns the last points before a wall. */
+  const out = (start: number, step: 1 | -1) => {
+    const list: [Point, number][] = [];
+    for (let i = start; i + step >= 0 && i + step < keep.length; i += step) {
+      const [a, ha] = keep[i]!, [b, hb] = keep[i + step]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let d = 1; d <= length; d++) {
+        const t = d / length;
+        if (!inside(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) continue;
+        cut++;
+        const s = Math.max(0, d - 1.5) / length;
+        if (s > 0) list.push([[a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s], ha + (hb - ha) * s]);
+        return list;
+      }
+      list.push(keep[i + step]!);
+    }
+    return list;
+  };
+  const all = [...out(from, -1).reverse(), ...keep.slice(from, to + 1), ...out(to, 1)];
+  const run: Run = { cls: 'path', name: '', pts: all.map(([p]) => p), h: all.map(([, v]) => v) };
+  return { run, cut };
+};
+
+/**
+ * Where two road decks lie on one line at one height (a bridge's two levels, a ramp leaving a highway),
+ * only the wider is drawn: two would flicker through each other.
+ */
+const withoutCopies = (runs: readonly Run[]) => {
+  interface Seg { run: number; a: Point; b: Point; ha: number; hb: number; width: number }
+  const grid = new Grid<Seg>(30);
+  runs.forEach(({ pts, h, cls, width = WIDTH[cls] }, run) => {
+    if (!h || cls === 'path') return;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!, b = pts[i]!;
+      grid.add({ minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]), minZ: Math.min(a[1], b[1]), maxZ: Math.max(a[1], b[1]) },
+        { run, a, b, ha: h[i - 1]!, hb: h[i]!, width });
+    }
+  });
+  const rank = (width: number, run: number) => width * 1e6 - run;
+  const gone = runs.map(() => new Set<number>());
+  const under = (run: number, width: number, [px, pz]: Point, height: number) =>
+    grid.near({ minX: px - 2, maxX: px + 2, minZ: pz - 2, maxZ: pz + 2 }).some((s) => {
+      if (s.run === run || rank(s.width, s.run) <= rank(width, run)) return false;
+      const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1];
+      const t = Math.max(0, Math.min(1, ((px - s.a[0]) * dx + (pz - s.a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(s.a[0] + dx * t - px, s.a[1] + dz * t - pz) < 1.5 && Math.abs(s.ha + (s.hb - s.ha) * t - height) < 0.3;
+    });
+  let covered = 0;
+  const out = runs.flatMap((r, run): Run[] => {
+    const { pts, h, cls, width = WIDTH[cls] } = r;
+    if (!h || cls === 'path') return [r];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!, b = pts[i]!;
+      const all = [0, 0.25, 0.5, 0.75, 1].every((t) =>
+        under(run, width, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], h[i - 1]! + (h[i]! - h[i - 1]!) * t));
+      if (all) { gone[run]!.add(i); covered += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+    }
+    if (!gone[run]!.size) return [r];
+    const parts: Run[] = [];
+    let from = 0;
+    for (let i = 1; i <= pts.length; i++) {
+      if (i < pts.length && !gone[run]!.has(i)) continue;
+      if (i - from > 1) parts.push({ ...r, pts: pts.slice(from, i), h: h.slice(from, i) });
+      from = i;
+    }
+    return parts;
+  });
+  return { runs: out, covered };
 };
 
 /** Adds each run to the tiles it passes through, cut at their borders. */

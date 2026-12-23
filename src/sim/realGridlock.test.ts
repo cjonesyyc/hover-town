@@ -24,3 +24,18 @@ it('a jam left alone for four minutes downtown grows, and is gone soon after it 
   expect(run(240, [jam])).toBeGreaterThan(10);
   expect(run(45, [])).toBeLessThan(12);
 }, 60_000);
+
+it('two lanes that merge side by side never wait for each other for ever', () => {
+  // Ramps in the northwest, where the foremost cars stand next to each other.
+  const pos = { x: -3600, y: world.heightAt(-3600, -2000) + 60, z: -2000 }, { step } = createTraffic(world, 1), rest: number[] = [];
+  let before: Float32Array = new Float32Array(), longest = 0, where = '';
+  for (let i = 0; i < 4 * 3600; i++) {
+    const cars = step({ pos, vel: { x: 0, y: 0, z: 0 }, jumped: i === 0 }, []);
+    for (let k = 0; k < cars.length; k += CAR_STRIDE) {
+      rest[k] = Math.hypot(cars[k]! - before[k]!, cars[k + 2]! - before[k + 2]!) < 0.002 ? (rest[k] ?? 0) + 1 : 0;
+      if (rest[k]! > longest) { longest = rest[k]!; where = `${cars[k]!.toFixed(0)}, ${cars[k + 2]!.toFixed(0)}`; }
+    }
+    before = cars;
+  }
+  expect(longest / 60, `a car stood at ${where}`).toBeLessThan(90);
+}, 60_000);

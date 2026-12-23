@@ -26,6 +26,18 @@ describe('bridge piers', () => {
       expect(base).toBeLessThan(0);
     }
   });
+  it('stand in one row under bridges side by side, but not under one much higher', () => {
+    /** Another bridge 10 m to the east that starts 9 m further on and is 4 m longer. */
+    const beside = (h: number): RoadLine => ({ cls: 'minor', width: 6, pts: [2100, 1090, 2100, 2390], deck: [h, h] });
+    const rows = (h: number) => {
+      const all = piers([bridge(2), beside(h)]), z = (top: number) => all.filter((p) => p.parts[0]!.top === top).map(({ parts: [p] }) => (p!.ring[1]! + p!.ring[5]!) / 2);
+      return { first: z(80), second: z(h - 10) };
+    };
+    const near = rows(95), far = rows(140);
+    expect(near.second.length).toBeGreaterThan(3);
+    for (const z of near.second) expect(Math.min(...near.first.map((f) => Math.abs(f - z)))).toBeLessThanOrEqual(1);
+    expect(far.second.some((z) => Math.min(...far.first.map((f) => Math.abs(f - z))) > 20)).toBe(true);
+  });
   it('keep off roads and rails below, and out of low bridges', () => {
     const wide: RoadLine = { cls: 'highway', width: 200, pts: [0, 1600, 5000, 1600] };
     expect(piers([bridge(30), wide])).toHaveLength(0);

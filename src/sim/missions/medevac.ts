@@ -1,6 +1,6 @@
 import { Person, type Mission, type Place, type Vec3 } from '../../contracts/index.ts';
 import { clamp } from '../math.ts';
-import { DT, GROUND, MEDEVAC } from '../tuning.ts';
+import { CALLS, DT, FUEL, GROUND, MEDEVAC } from '../tuning.ts';
 import { allow, calming, flat, harder, picker, type Actor, type Call, type CallKind, type Setting, type Turn } from './call.ts';
 import { MEDEVAC_LINES as LINES } from './radio.ts';
 import { canStand, canWalk, placeName, roadside } from './site.ts';
@@ -15,6 +15,8 @@ const offer = (setting: Setting, id: number): Call | null => {
   // Small worlds have less room, so the distance kept there shrinks with them.
   const size = world.bounds.maxX - world.bounds.minX;
   if (flat(hospital.pos, site) < Math.min(MEDEVAC.hospital, size / 5)) return null;
+  // Nobody has to fill up on the way who set out with a full tank.
+  if (MEDEVAC.overhead + (flat(heli.pos, site) + flat(site, hospital.pos)) / CALLS.pace > FUEL.lasts * (1 - CALLS.reserve)) return null;
   return start(setting, id, hospital, site);
 };
 export const medevac: CallKind = { offer };

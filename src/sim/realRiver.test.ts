@@ -19,11 +19,13 @@ it('every way down the river keeps the raft on open water, clear of piers and is
     const drift = river.drift(i, 700);
     if (!drift) continue;
     ways++;
-    const first = flowAt(drift, 0), last = flowAt(drift, 700);
-    expect(world.heightAt(last.x, last.z)).toBeLessThanOrEqual(world.heightAt(first.x, first.z) + 0.5);
+    let lowest = Infinity;
     for (let s = 0; s <= 700; s += 4) for (const side of [-1, 0, 1]) {
-      const p = flowAt(drift, s), off = side * drift.spare(s), x = p.x - p.uz * off, z = p.z + p.ux * off, at = `${x.toFixed(0)}, ${z.toFixed(0)}`;
+      const p = flowAt(drift, s), here = world.heightAt(p.x, p.z), off = side * drift.spare(s), x = p.x - p.uz * off, z = p.z + p.ux * off, at = `${x.toFixed(0)}, ${z.toFixed(0)}`;
       const fail = (what: string) => { throw new Error(`${what} at ${at}`); };
+      // On the way too: up one channel and down the next ends lower than it starts.
+      lowest = Math.min(lowest, here);
+      if (here > lowest + 0.5) fail('uphill');
       if (x <= minX || x >= maxX || z <= minZ || z >= maxZ) fail('off the map');
       // All round a raft of 2 m.
       for (let a = 0; a < 8; a++) if (world.surfaceAt(x + Math.cos((a * Math.PI) / 4) * 2, z + Math.sin((a * Math.PI) / 4) * 2) !== Surface.water) fail('land');

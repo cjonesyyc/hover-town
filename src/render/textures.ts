@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createRng } from '../contracts/index.ts';
 import { LAYERS, type LayerName } from './mesh/layers.ts';
-import type { Rgb } from './look.ts';
+import { ROAD_PALE, type Rgb } from './look.ts';
 
 const SIZE = 64;
 
@@ -143,7 +143,7 @@ const PAINT: Record<LayerName, Paint> = {
   },
   // Bare on purpose: no lane or edge lines anywhere.
   asphalt: (p) => {
-    p.fill([92, 93, 96], 0.12);
+    p.fill([ROAD_PALE, ROAD_PALE, ROAD_PALE], 0.13);
   },
   plain: (p) => { p.fill([182, 176, 162], 0.1).rect(0, 0, SIZE, 1, [150, 144, 132]).rect(0, 0, 1, SIZE, [150, 144, 132]); },
   // Quarter sections and suburbs beyond the map, 10 m to a pixel.

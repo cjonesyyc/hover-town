@@ -280,7 +280,7 @@ export class Tiles {
       if (this.disposed) return;
       const t0 = performance.now();
       const nearby = others.flatMap((o) => reachingRoads(o, (o.ix - s.ix) * TILE_SIZE * 10, (o.iz - s.iz) * TILE_SIZE * 10));
-      next(tile, { ix: s.ix, iz: s.iz, areas: tile.areas, roads: tile.roads, nearby, urban: createUrbanMap([tile, ...others])(s.ix, s.iz) });
+      next(tile, { ix: s.ix, iz: s.iz, areas: tile.areas, roads: tile.roads, nearby, low: lowDecks([...tile.roads, ...nearby], (x, z) => this.world.heightAt(s.ox + x, s.oz + z)), urban: createUrbanMap([tile, ...others])(s.ix, s.iz) });
       this.times.prepareMax = Math.max(this.times.prepareMax, performance.now() - t0);
     } catch (e) {
       this.fail(e);
@@ -373,13 +373,33 @@ export class Tiles {
   }
 }
 
+/** The stretches of bridges that lie less than this above the ground, or in it, as plain roads. */
+const LOW = 1.5;
+export const lowDecks = (roads: readonly RoadLine[], heightAt: (x: number, z: number) => number): RoadLine[] => {
+  const out: RoadLine[] = [];
+  for (const { deck, pts, cls, width } of roads) {
+    if (!deck) continue;
+    let run: number[] = [];
+    const end = () => { if (run.length >= 4) out.push({ pts: run, cls, width }); run = []; };
+    for (let i = 0; i + 1 < deck.length; i++) {
+      const x = pts[i * 2]!, z = pts[i * 2 + 1]!, dx = pts[i * 2 + 2]! - x, dz = pts[i * 2 + 3]! - z, steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 40));
+      for (let k = i ? 1 : 0; k <= steps; k++) {
+        const t = k / steps, px = x + dx * t, pz = z + dz * t;
+        if ((deck[i]! + (deck[i + 1]! - deck[i]!) * t) / 10 - heightAt(px / 10, pz / 10) < LOW) run.push(px, pz);
+        else end();
+      }
+    }
+    end();
+  }
+  return out;
+};
+
 /** Roads of a neighbour that touch this tile once their width is counted, moved into its coordinates. */
 export const reachingRoads = (from: TileData, dx: number, dz: number): RoadLine[] => {
   const full = TILE_SIZE * 10;
   const out: RoadLine[] = [];
   for (const road of from.roads) {
-    if (road.deck) continue;
-    const reach = road.width * 5 + 30;
+    const reach = road.width * 5 + 50;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < road.pts.length; i += 2) {
       const x = road.pts[i]! + dx, z = road.pts[i + 1]! + dz;

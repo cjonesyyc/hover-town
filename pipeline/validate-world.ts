@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { tileOrigin, WORLD_BOUNDS } from '../src/contracts/coords.ts';
 import { deckSpans } from '../src/contracts/coords.ts';
 import { DECK_THICKNESS, Surface, type DeckSpan, type Manifest, type Place, type PlacedBuilding, type RoadGraph, type TileData } from '../src/contracts/types.ts';
+import { audit, printAudit } from './audit.ts';
 import { area, boxOf, inPolygon, inRing, ringDistance, type Polygon } from './lib/geo.ts';
 import { Grid } from './lib/spatial.ts';
 import { loadPlus15Rows, nearMap, polygonsOf } from './sources.ts';
@@ -15,6 +16,14 @@ import { BASE_MARGIN, MAX_SLOPE, PAD_MARGIN, VIEW_HEIGHT, VIEW_REACH, viewBlocke
 import { GRID_W, heightSampler } from './terrain.ts';
 
 const MIN_CONNECTED = 0.95;
+/**
+ * Most faults of each kind the road audit may find (see audit.ts). None for the first group; the rest are
+ * what the City data leaves behind, with a little room, so a change that brings faults back fails here.
+ */
+const ROAD_LIMITS: Record<string, number> = {
+  step: 0, sunk: 0, lowWater: 0, wet: 0,
+  airEnd: 8, steep: 60, kink: 40, lowRoad: 6, overlap: 150, double: 60, stub: 175, gap: 45, spike: 5, zigzag: 12, building: 32,
+};
 /** First-load budget, compressed. */
 const BUDGET = 15e6;
 
@@ -247,6 +256,11 @@ export const checkRoadsAndPlaces = async (
   check(wet > 100 && dry <= 0.02 * (wet + dry), `bridges over water: ${wet} deck points at least 1 m up with water below, ${dry} lower`);
 
   await checkStreets(tiles, heightAt, check);
+
+  const faults = await audit(dir);
+  printAudit(faults);
+  const over = Object.entries(ROAD_LIMITS).filter(([kind, limit]) => faults[kind]!.length > limit);
+  check(over.length === 0, `road audit within its limits${over.map(([kind, limit]) => `; ${kind} ${faults[kind]!.length} > ${limit}`).join('')}`);
 
   // Places.
   const buildings = tiles.flatMap((t) => t.buildings.map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));

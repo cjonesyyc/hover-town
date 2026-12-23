@@ -86,7 +86,13 @@ const build = (world: World): River => {
     }
   }
 
-  const nodes = open.filter((k) => cost.has(k));
+  // Around the tip of an island the shortest way to the mouth can first go up one channel. The raft would float uphill, so nobody starts there.
+  const highest = new Map<number, number>();
+  for (const k of [...cost.keys()].sort((a, b) => left.get(a)! - left.get(b)!)) {
+    const to = next.get(k);
+    highest.set(k, Math.max(world.heightAt(xOf(k), zOf(k)), to === undefined ? -Infinity : highest.get(to)!));
+  }
+  const nodes = open.filter((k) => cost.has(k) && highest.get(k)! <= world.heightAt(xOf(k), zOf(k)) + RIVER.uphill);
   /** Metres that something the size of a raft can move from here in any direction, up to `stray`; −1 when it does not even fit. Exact, where the grid only guesses. */
   const spareAt = (x: number, z: number): number => {
     if (!inside(x, z)) return -1;

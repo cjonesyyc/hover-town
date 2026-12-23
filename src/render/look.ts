@@ -16,6 +16,9 @@ export const ZENITH: Rgb = [58, 116, 190];
 export const WARM_WEST: Rgb = [246, 208, 150];
 export const WARM_EAST: Rgb = [206, 216, 218];
 
+/** Grey of the road texture on bridges, tinted to the colour the ground's roads are painted in. */
+export const ROAD_PALE = 216;
+
 /** Mid-afternoon sun in the south-west. Unit vector towards the sun. */
 const SUN_LENGTH = Math.hypot(-1, 1.7, 1.25);
 export const SUN = [-1 / SUN_LENGTH, 1.7 / SUN_LENGTH, 1.25 / SUN_LENGTH] as const;
