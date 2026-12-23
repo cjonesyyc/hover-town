@@ -86,7 +86,7 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 - Later (renderer): the "raft is under the bridge" advice misses bridges higher than the helicopter
 
 ## M6 – Release
-- [ ] **R8** Synthesized sound. Build right after M5 is committed, ahead of the rest of M6 (user request, 2026-12-22); include the two new missions
+- [x] **R8** Synthesized sound, including the two new missions, with mute and volume keys (built ahead of the rest of M6, user request, 2026-12-22). Levels still need the user's ears
 - [ ] **R9** Title, controls, settings and credits with attribution
 - [ ] **G8** Chinook weather event; balance pass
 - [ ] **V4** Performance, load size, Safari and Firefox

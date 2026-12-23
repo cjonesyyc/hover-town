@@ -294,6 +294,7 @@ export const createGameView = (...[canvas, hudRoot, world, fixed]: Parameters<Cr
     setCamera: (m) => { if (m !== mode) chase.cut(); mode = m; },
     nextCall: () => picker.next(calls),
     toggleMap: () => hud.toggleMap(),
+    note: (text) => hud.note(text),
     stats: () => ({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     dispose: () => {
       hud.dispose();

@@ -23,6 +23,8 @@ export interface View {
   toggleMap(): void;
   /** With several calls running, show the next one on the card, marker and radar. */
   nextCall(): void;
+  /** Shows a few words for about two seconds, such as `SOUND 60%`. A new note replaces the old one. */
+  note?(text: string): void;
   stats(): { drawCalls: number; triangles: number };
   dispose(): void;
 }

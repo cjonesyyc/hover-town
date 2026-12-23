@@ -1,11 +1,13 @@
 import type { Input } from '../contracts/index.ts';
 
 /** A number is a line of the shop, counted from 0. */
-export type Action = 'camera' | 'map' | 'next' | number;
+export type Action = 'camera' | 'map' | 'next' | 'mute' | 'louder' | 'quieter' | number;
 type Pad = Pick<Gamepad, 'axes' | 'buttons'>;
 
 const DEAD_ZONE = 0.15;
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyM', 'KeyV', 'KeyC', 'KeyN', 'Tab', 'Space', 'ShiftLeft', 'ShiftRight']);
+
+const SOUND_KEYS: Record<string, 'mute' | 'louder' | 'quieter'> = { Digit0: 'mute', Numpad0: 'mute', Equal: 'louder', NumpadAdd: 'louder', Minus: 'quieter', NumpadSubtract: 'quieter' };
 
 /** Combines held keys and an optional gamepad (left stick: turn/pitch, right stick: strafe/lift). */
 export const toInput = (keys: ReadonlySet<string>, pad?: Pad | null): Input => {
@@ -31,6 +33,8 @@ export const listenForInput = (onAction: (action: Action) => void): { read: () =
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     if (digit && !e.repeat) return onAction(Number(digit[1]) - 1);
+    const sound = SOUND_KEYS[e.code];
+    if (sound) { if (!e.repeat || sound !== 'mute') onAction(sound); return; }
     if (!GAME_KEYS.has(e.code)) return;
     e.preventDefault();
     if (e.repeat) return;

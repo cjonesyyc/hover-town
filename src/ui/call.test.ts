@@ -96,6 +96,9 @@ describe('rescue and chase in words', () => {
     const deck = [{ a: { x: -50, y: 12, z: 0 }, b: { x: 50, y: 12, z: 0 }, width: 20 }], water = { x: 5, y: 0, z: 6 };
     expect(underBridge(deck, water, here)).toBe(true);
     expect(underBridge(deck, water, { ...here, y: 8 })).toBe(false);
+    // Too low to fly under, so waiting is right wherever the helicopter is.
+    const low = deck.map((d) => ({ ...d, a: { ...d.a, y: 6 }, b: { ...d.b, y: 6 } }));
+    expect(underBridge(low, water, { ...here, y: 4 })).toBe(true);
     expect(underBridge(deck, { ...water, z: 13 }, here)).toBe(false);
     expect(underBridge(deck, { ...water, x: 53 }, here)).toBe(false);
     for (const stage of ['reach', 'board'] as const) expect(advice({ ...raft, stage, target: here }, { ...now, covered: true, gap: 40 })).toEqual(['THE RAFT IS UNDER THE BRIDGE', 'WAIT FOR IT TO COME OUT']);

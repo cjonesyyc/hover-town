@@ -6,6 +6,7 @@ import { createKeeper } from './keeper.ts';
 import { createLoop, STEP } from './loop.ts';
 import { createSim } from '../sim/index.ts';
 import { readOptions } from './scenes.ts';
+import { createVolume } from './volume.ts';
 
 const idle = toInput(new Set());
 const world = createFakeWorld();
@@ -102,5 +103,38 @@ describe('keeper', () => {
     const keeper = createKeeper(() => { throw new Error('blocked'); });
     expect(() => { keeper.watch(700, [], sim); keeper.forget(); keeper.store('x'); }).not.toThrow();
     expect(keeper.load()).toBeUndefined();
+  });
+});
+
+describe('volume', () => {
+  const memory = (kept: string | null = null) => ({ getItem: () => kept, setItem: (_: string, v: string) => { kept = v; } });
+  it('steps, mutes and remembers', () => {
+    const store = memory(), volume = createVolume(() => store);
+    expect(volume.words()).toBe('SOUND 100%');
+    volume.turn(true);
+    for (let i = 0; i < 4; i++) volume.turn(false);
+    expect([volume.now(), volume.words()]).toEqual([0.6, 'SOUND 60%']);
+    volume.mute();
+    const later = createVolume(() => store);
+    expect([later.now(), later.words()]).toEqual([0, 'SOUND OFF']);
+    later.mute();
+    expect(later.now()).toBe(0.6);
+    later.mute();
+    later.turn(true);
+    expect(later.now()).toBe(0.7);
+  });
+  it('always finds a way back from silence', () => {
+    const volume = createVolume(() => memory());
+    for (let i = 0; i < 12; i++) volume.turn(false);
+    expect(volume.now()).toBe(0);
+    volume.mute();
+    expect(volume.now()).toBe(0.5);
+  });
+  it('survives blocked or damaged storage', () => {
+    for (const open of [() => { throw new Error('blocked'); }, () => memory('{"level":9}'), () => memory('nonsense')]) {
+      const volume = createVolume(open);
+      expect(volume.now()).toBe(1);
+      expect(() => volume.mute()).not.toThrow();
+    }
   });
 });

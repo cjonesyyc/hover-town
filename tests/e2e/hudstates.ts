@@ -38,18 +38,21 @@ const boxes = (page: Page): Promise<{ boxes: Box[]; W: number; H: number; s: num
   return { boxes: list, W: innerWidth / s, H: innerHeight / s, s };
 });
 const inside = (a: Box, b: Box) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+const bad0: string[] = [];
 const found = new Map<string, string>();
-const look = async (page: Page, tag: string, state: string, cockpits: boolean[] = [false, true]) => {
+const look = async (page: Page, tag: string, state: string, cockpits: boolean[] = [false, true], key = '') => {
   for (const cockpit of cockpits) {
     if (cockpit) await page.keyboard.press('KeyC');
     for (const [width, height] of SIZES) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(450);
+      // A note is gone after two seconds, so it is asked for again in every size.
+      if (key) { await page.keyboard.press(key); await page.waitForTimeout(250); if (!/SOUND/.test(await panel(page))) bad0.push('no note on screen'); }
       const name = `hs-${state}-${width}${cockpit ? '-cockpit' : ''}`;
       await page.screenshot({ path: `${root}artifacts/${name}.png` });
       const b = await boxes(page);
       const top = b.boxes.filter((a, i) => !b.boxes.some((o, j) => j !== i && inside(a, o) && (!inside(o, a) || j < i)));
-      const bad: string[] = [];
+      const bad: string[] = bad0.splice(0);
       top.forEach((a, i) => {
         if (a.x < -0.5 || a.y < -0.5 || a.x + a.w > b.W + 0.5 || a.y + a.h > b.H + 0.5) bad.push(`${a.k} leaves the window (${Math.round(a.x)},${Math.round(a.y)} ${Math.round(a.w)}x${Math.round(a.h)} in ${Math.round(b.W)}x${Math.round(b.H)})`);
         for (const o of top.slice(i + 1)) {
@@ -151,6 +154,22 @@ await runCases({
       await page.screenshot({ path: `${root}artifacts/${name}-after.png` });
     }
     console.log(`[fire] panel: ${await panel(page)}`);
+    await k.context.close();
+  },
+  // The note about the sound, with little and with much on the instruments, a radio line, the map and the megaphone.
+  note: async () => {
+    const k = await game(browser, app.url, { save: careerWith(1, { reputation: 10, calls: 1, heard: 1, hangar: { magpie: { fuel: 0.6, damage: 40 } } }) });
+    const { page } = k;
+    await waitFor(page, (s) => s.missions.length > 0, 40);
+    await look(page, 'note', 'note', [false, true], 'Minus');
+    await page.keyboard.press('Tab'); await page.keyboard.down('KeyM');
+    await look(page, 'note', 'notemap', [false], 'Digit0');
+    await page.keyboard.press('Tab'); await page.keyboard.up('KeyM');
+    await go(page, WATER, level + 25);
+    await look(page, 'note', 'notefull', [false], 'Equal');
+    console.log(`[note] panel: ${await panel(page)}`);
+    await page.waitForTimeout(2300);
+    if (/SOUND/.test(await panel(page))) found.set('note', 'the note stays');
     await k.context.close();
   },
   jam: async () => {

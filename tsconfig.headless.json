@@ -2,5 +2,5 @@
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["es2023"], "types": [] },
   "include": ["src/sim", "src/contracts"],
-  "exclude": ["**/*.test.ts", "src/contracts/view.ts"]
+  "exclude": ["**/*.test.ts", "src/contracts/view.ts", "src/contracts/sound.ts"]
 }

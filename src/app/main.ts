@@ -3,8 +3,10 @@ import { listenForInput, toInput } from './input.ts';
 import { createLoop } from './loop.ts';
 import { readOptions } from './scenes.ts';
 import { createKeeper } from './keeper.ts';
+import { createVolume } from './volume.ts';
 import type { Order, Snapshot } from '../contracts/index.ts';
 import type { CameraMode } from '../contracts/view.ts';
+import { createSound } from '../audio/index.ts';
 import { createView } from '../render/index.ts';
 import { createSim } from '../sim/index.ts';
 import { fetchWorld } from '../world/fetch.ts';
@@ -35,10 +37,24 @@ const start = async () => {
   addEventListener('resize', fit);
   fit();
 
+  const sound = createSound(world), volume = createVolume(() => localStorage);
+  sound.setVolume(volume.now());
+  const quieten = () => sound.hush(document.hidden || stopped);
+  let stopped = false;
+  // Browsers allow sound only after a key or a click.
+  for (const type of ['keydown', 'pointerdown'] as const) addEventListener(type, () => sound.wake());
+  document.addEventListener('visibilitychange', quieten);
+  quieten();
+
   const input = freeze ? { read: () => toInput(new Set()), lookingDown: () => false } : listenForInput((action) => {
     if (typeof action === 'number') { order = shop?.[action]?.order; return; }
     if (action === 'map') return view.toggleMap();
     if (action === 'next') return view.nextCall();
+    if (action === 'mute' || action === 'louder' || action === 'quieter') {
+      if (action === 'mute') volume.mute(); else volume.turn(action === 'louder');
+      sound.setVolume(volume.now());
+      return view.note?.(volume.words());
+    }
     camera = camera === 'chase' ? 'cockpit' : 'chase';
     view.setCamera(camera);
   });
@@ -61,10 +77,10 @@ const start = async () => {
   await view.ready();
   byId('loading').hidden = true;
 
-  let stopped = false;
   addEventListener('storage', () => {
     if (stopped || !keeper.replaced()) return;
     stopped = true;
+    quieten();
     const box = byId('error');
     box.hidden = false;
     box.textContent = 'You opened the game in another tab, so this one has stopped. Reload this page to play here instead.';
@@ -78,6 +94,7 @@ const start = async () => {
     shop = frame.curr.shop;
     keeper.watch(frame.curr.tick, frame.events, sim);
     view.render(frame);
+    sound.play(frame, camera);
     last = now;
     page.dataset.stats = JSON.stringify(view.stats());
     page.dataset.state = 'ready';

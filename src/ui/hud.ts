@@ -1,9 +1,10 @@
 import { BUCKET_BELOW, LADDER_BELOW, LANDING, Person, PERSON_STRIDE, type GameEvent, type Mission, type Snapshot, type Vec3, type World } from '../contracts/index.ts';
 import { callInWords, compass, drawCard, isSearch, showDistance, underBridge, WATER, waterFirst, whichCall, type Situation } from './call.ts';
-import { GLYPH, plain, textWidth } from './font.ts';
+import { fit, GLYPH, plain, textWidth } from './font.ts';
 import { AMBER, createPen, DIM, EDGE, FACE, GREEN, INK, LCD, PALE, SOFT, WHITE } from './pen.ts';
 import { createChange, createRiver } from './river.ts';
 import { COLUMN, drawShop, shopHeight, shopInWords, type Answer } from './shop.ts';
+import { createNote } from './note.ts';
 import { createPointer, isBehind, type Area, type Bearing } from './pointer.ts';
 import { bakeMap, drawRadar } from './radar.ts';
 import { createScope, type Box } from './scope.ts';
@@ -60,7 +61,9 @@ export const createHud = (root: HTMLElement, world: World) => {
   // The maps move all the time, so they have their own finer pixels and are drawn every frame.
   const radarScope = createScope(root), mapScope = createScope(root);
   const pointer = createPointer(root);
-  const radio = createRadio();
+  const radio = createRadio(), note = createNote();
+  /** The note in the last drawn picture. */
+  let noted = '';
   let calls: Snapshot['missions'] = [];
   /** With several calls, whose place a radio line needs. */
   const about = (id: number) => (calls.length > 1 ? calls.find((m) => m.id === id)?.place ?? '' : '');
@@ -205,7 +208,10 @@ export const createHud = (root: HTMLElement, world: World) => {
     const speed = Math.round(Math.hypot(heli.vel.x, heli.vel.z) * 3.6), degrees = Math.round((heli.heading * 180) / Math.PI) % 360;
     // Speed, height and heading on one line; below it only the bars that say something now.
     const hurt = heli.damage >= 0.5, wet = heli.bucket || heli.water > 0;
-    const fx = EDGES + RADAR_W + 6, tall = 13 + 10 * (1 + Number(hurt) + Number(wet));
+    const fx = EDGES + RADAR_W + 6, rows = 1 + Number(hurt) + Number(wet);
+    noted = note.at(performance.now());
+    // A note is one more line there. With three bars there is no room for it, and it takes the place of the damage for a moment.
+    const full = rows > 2, tall = 13 + 10 * (rows + Number(!!noted && !full));
     let y = H - EDGES - tall;
     glass(fx - 4, y, FIGURES + 2, tall);
     y += 3;
@@ -214,7 +220,8 @@ export const createHud = (root: HTMLElement, world: World) => {
     text(high, fx + 82 - textWidth(high), y, PALE);
     text(way, fx + FIGURES - 6 - textWidth(way), y, PALE);
     bar('FUEL', heli.fuel, heli.fuel < LOW_FUEL ? AMBER : GREEN, y += 10);
-    if (hurt) bar('DAMAGE', heli.damage / 100, heli.damage >= HEAVY_DAMAGE ? AMBER : '#e08a6a', y += 10);
+    if (noted) { rect(fx - 4, (y += 10) - 2, FIGURES + 2, 10, 'rgba(162,236,170,0.22)'); text(fit(noted, FIGURES - 8), fx, y, WHITE); }
+    if (hurt && !(noted && full)) bar('DAMAGE', heli.damage / 100, heli.damage >= HEAVY_DAMAGE ? AMBER : '#e08a6a', y += 10);
     if (wet) bar('BUCKET', heli.water, WATER, y += 10, undefined, heli.pouring && blink);
     const cash = Math.round(earned(snap.money, snap.tick)), fame = Math.round(famed(snap.reputation, snap.tick));
     purse(plain(cash ? signed(cash, '$') : `$${Math.round(snap.money).toLocaleString('en-CA')}`), cash, snap.reputation, fame, !!shop || snap.tick < LEARNING);
@@ -251,7 +258,8 @@ export const createHud = (root: HTMLElement, world: World) => {
       drawShop(pen, shop, snap, reply, { x: column ? 4 : Math.floor((W - wide) / 2), y: column ? 4 : card + 4, w: wide, h: high });
       if (!column) card += high + 6;
     }
-    if (heli.shouting) {
+    // The big map needs the room, and the voice can be heard.
+    if (heli.shouting && !showMap) {
       const words = 'MEGAPHONE ON', w = textWidth(words) + 30, y = foot() - 18, on = Math.floor(snap.tick / 8) % 4;
       const mx = shopWide ? middle - w / 2 : 4;
       glass(Math.round(mx), y, w, 14);
@@ -277,7 +285,7 @@ export const createHud = (root: HTMLElement, world: World) => {
       sheet = { box: { x: mx + 4, y: my + 14, w: iw, h: ih }, cell };
     }
     if (alarms.length) box(alarms, middle, card + 6, blink);
-    return { speed, degrees, alarms, words: [...(call ? [callInWords(call, situation)] : []), ...(shop ? [`Base shop. ${shopInWords(shop, snap.money)}`] : []), ...(reply && shop ? [reply.text] : []), shown.join(' ')] };
+    return { speed, degrees, alarms, words: [...(call ? [callInWords(call, situation)] : []), ...(shop ? [`Base shop. ${shopInWords(shop, snap.money)}`] : []), ...(reply && shop ? [reply.text] : []), ...(noted ? [noted] : []), shown.join(' ')] };
   };
 
   const drawMaps = (snap: Snapshot, chosen: number) => {
@@ -315,6 +323,8 @@ export const createHud = (root: HTMLElement, world: World) => {
     get cover(): number { return shopWide / W; },
     /** Where the marker should point instead of at the call: the water, while the bucket is empty. */
     get goal(): Vec3 | null { return dip; },
+    /** A few words for about two seconds, below the speed and the fuel. */
+    note(words: string): void { note.say(plain(words), performance.now()); drawn = spoken = -Infinity; },
     toggleMap(): void { mapOpen = !mapOpen; drawn = -Infinity; },
     /** `above` is the height of the skids over whatever is below; `bearing` is where the camera sees `call`, the one to show. */
     update(snap: Snapshot, above: number, events: readonly GameEvent[], bearing: Bearing, call: Mission | null, lookDown = false, overWater = false, cockpit = false, lost = false): void {
@@ -338,6 +348,7 @@ export const createHud = (root: HTMLElement, world: World) => {
       const m = Math.round(bearing.distance / 5), way = !bearing.moving && bearing.drop > bearing.distance ? 'BELOW ' : isBehind(bearing) ? 'BEHIND ' : '';
       if (m !== metres || way !== side || !!dip !== wet) { metres = m; side = way; wet = !!dip; far = `${wet ? 'WATER ' : call && isSearch(call) && !side ? 'CIRCLE ' : ''}${side}${showDistance(bearing.distance)}`; }
       pointer.update(bearing, far, W, H, (shopWide + W) / 2, H / 2, area, mapOpen && !looking, wet ? WATER : undefined);
+      if (note.at(performance.now()) !== noted) drawn = -Infinity;
       // Twenty times a second is plenty for figures.
       if (Math.abs(snap.tick - drawn) < 3) { drawMaps(snap, chosen); return; }
       drawn = snap.tick;

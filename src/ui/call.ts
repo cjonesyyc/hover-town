@@ -36,7 +36,7 @@ export const result = ({ type, status, reward }: Pick<Mission, 'type' | 'status'
 export interface Situation { pos: Vec3; water: number; pouring: boolean; shouting: boolean; /** Water is rising in the bucket. */ filling: boolean; /** Open water is right below, not a bank or a bridge. */ overWater: boolean; /** In the cockpit, looking ahead: what is below cannot be seen. */ blind: boolean; /** Where to fill the bucket for the call on show. */ river: { x: number; z: number } | null;
   /** Which way the nose points, radians. */ heading?: number;
   /** For a raft: people already aboard and still down there, and metres from the end of the ladder down to it. */ aboard?: number; waiting?: number; gap?: number;
-  /** Somebody is on the ladder, or was a moment ago. */ climbing?: boolean; /** The raft is under a bridge and the helicopter above it. */ covered?: boolean;
+  /** Somebody is on the ladder, or was a moment ago. */ climbing?: boolean; /** The raft is under a bridge, out of reach. */ covered?: boolean;
   /** The car of this chase has been in sight before. */ lost?: boolean }
 /** The car is out of sight: `target` is the middle of an area to search, not the car. */
 export const isSearch = (m: Pick<Mission, 'type' | 'stage'>): boolean => m.type === 'pursuit' && m.stage === 'reach';
@@ -48,14 +48,16 @@ const OVER = 3.5;
 const STEEP = 0.8;
 /** Metres around a bridge that still count as under it: half a raft, and the gaps where its pieces meet at a bend. */
 const EAVES = 1.5;
-/** Is a point under one of these bridges, with the helicopter above that bridge? */
+/** Metres from the water to the road that a helicopter needs to hover over a raft under it, ladder and rotor included. */
+const ROOM = 9;
+/** Is a point under one of these bridges where the helicopter cannot get at it: from above, or because the bridge is too low to fly under? */
 export const underBridge = (decks: readonly DeckSpan[], at: Vec3, heli: Vec3): boolean => {
   for (const { a, b, width } of decks) {
     const dx = b.x - a.x, dz = b.z - a.z, long = Math.hypot(dx, dz) || 1;
     const along = ((at.x - a.x) * dx + (at.z - a.z) * dz) / long, beside = Math.abs((at.x - a.x) * dz - (at.z - a.z) * dx) / long;
     if (along < -EAVES || along > long + EAVES || beside > width / 2 + EAVES) continue;
     const y = a.y + ((b.y - a.y) * along) / long;
-    if (y > at.y + 1 && heli.y > y) return true;
+    if (y > at.y + 1 && (heli.y > y || y < at.y + ROOM)) return true;
   }
   return false;
 };
