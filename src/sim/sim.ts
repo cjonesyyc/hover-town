@@ -237,6 +237,7 @@ export const createSim: CreateSim = (world, seed, save) => {
       career.heard = director.heard;
       career.news = director.news;
       career.met = director.met;
+      career.recent = director.recent;
       gainReputation(career, credit);
       const viewer = { pos: heli.pos, vel: heli.vel, jumped: tick === 0 || jumped };
       stepWalkers(viewer);

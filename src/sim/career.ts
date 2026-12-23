@@ -1,4 +1,4 @@
-import type { ModelId } from '../contracts/index.ts';
+import type { Mission, ModelId } from '../contracts/index.ts';
 import { clamp } from './math.ts';
 import { CALLS, CRASH, MODELS, SHOP } from './tuning.ts';
 
@@ -15,6 +15,8 @@ export interface Career {
   /** The same for the later kinds of call, and which of those have come in already: the first of each comes early. */
   news: number;
   met: NewKind[];
+  /** The kinds of the latest calls, newest last, so that a reload does not forget whose turn it is. */
+  recent: Mission['type'][];
   flying: ModelId;
   /** The helicopters owned, each with its own tank and damage. */
   hangar: Partial<Record<ModelId, Machine>>;
@@ -27,7 +29,11 @@ export type NewKind = (typeof NEW_KINDS)[number];
 /** Reputation that unlocks fires, two calls at once and three, in this order. */
 export const UNLOCKS = [CALLS.fires, ...CALLS.room.slice(1)];
 export const unlocked = (reputation: number): number => UNLOCKS.filter((at) => reputation >= at).length;
-export const newCareer = (seed: number): Career => ({ seed, money: 0, reputation: 0, calls: 0, heard: 0, news: 0, met: [], flying: 'magpie', hangar: { magpie: { fuel: 1, damage: 0 } } });
+const ALL_KINDS: readonly unknown[] = ['medevac', 'fire', 'jam', 'rescue', 'pursuit'] satisfies Mission['type'][];
+/** What a save without `recent` counts as: everything but a medevac, so that one comes next. */
+const UNTOLD: readonly Mission['type'][] = ['jam', 'fire', 'rescue', 'pursuit', 'jam'];
+const untold = (calls: number) => (calls ? UNTOLD : []);
+export const newCareer = (seed: number): Career => ({ seed, money: 0, reputation: 0, calls: 0, heard: 0, news: 0, met: [], recent: [], flying: 'magpie', hangar: { magpie: { fuel: 1, damage: 0 } } });
 
 const within = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const isModel = (v: unknown): v is ModelId => typeof v === 'string' && Object.hasOwn(MODELS, v);
@@ -50,13 +56,15 @@ export const loadCareer = (seed: number, save?: string): Career => {
     if (!Number.isInteger(heard) || !within(heard, 0, UNLOCKS.length)) return newCareer(seed);
     const news = c.news ?? 0, met = c.met ?? [];
     if (!Number.isInteger(news) || !within(news, 0, NEW_KINDS.length) || !Array.isArray(met) || new Set(met).size !== met.length || !met.every((k) => (NEW_KINDS as readonly unknown[]).includes(k))) return newCareer(seed);
-    return { seed: c.seed as number, money: c.money, reputation: c.reputation, calls: c.calls, heard, news, met: met as NewKind[], flying, hangar };
+    const recent = c.recent ?? [...untold(c.calls)];
+    if (!Array.isArray(recent) || recent.length > CALLS.overdue || !recent.every((k) => ALL_KINDS.includes(k))) return newCareer(seed);
+    return { seed: c.seed as number, money: c.money, reputation: c.reputation, calls: c.calls, heard, news, met: met as NewKind[], recent: recent as Career['recent'], flying, hangar };
   } catch { return newCareer(seed); }
 };
 
 /** `wrecked`: the bill is paid already, so what is kept is the helicopter that will stand ready. */
-export const saveCareer = ({ seed, money, reputation, calls, heard, news, met, flying, hangar }: Career, wrecked: boolean): string => JSON.stringify({
-  version: VERSION, seed, money, reputation, calls, ...(heard === unlocked(reputation) ? {} : { heard }), ...(news ? { news } : {}), ...(met.length ? { met } : {}), flying,
+export const saveCareer = ({ seed, money, reputation, calls, heard, news, met, recent, flying, hangar }: Career, wrecked: boolean): string => JSON.stringify({
+  version: VERSION, seed, money, reputation, calls, ...(heard === unlocked(reputation) ? {} : { heard }), ...(news ? { news } : {}), ...(met.length ? { met } : {}), ...(recent.join() === untold(calls).join() ? {} : { recent }), flying,
   hangar: Object.fromEntries((Object.keys(MODELS) as ModelId[]).flatMap((m) => (hangar[m] ? [[m, wrecked && m === flying ? { fuel: 1, damage: 0 } : { fuel: hangar[m].fuel, damage: hangar[m].damage }]] : []))),
 });
 

@@ -80,13 +80,13 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 - [x] **R12** Rafts, the climb aboard, getaway and police cars (no real police brand), cards and markers for both; a message saying what new reputation stars unlock
 - [x] **V5** Win and lose both with real keys; the other three missions still work
 
-**Gate – you play it.** Do the calls still feel repetitive?
+**Gate – you play it.** Do the calls still feel repetitive? Passed 2026-12-23: "its really good now". Then changed on request: jams clear about three times faster, the megaphone whoops instead of talking, and no kind of call stays away for long.
 
 - Later (gameplay): the getaway car is rarely noticed from above about 170 m, yet the lost-sight line can say "Go higher"; "Raft tipped!" waits behind older radio lines
 - Later (renderer): the "raft is under the bridge" advice misses bridges higher than the helicopter
 
 ## M6 – Release
-- [x] **R8** Synthesized sound, including the two new missions, with mute and volume keys (built ahead of the rest of M6, user request, 2026-12-22). Levels still need the user's ears
+- [x] **R8** Synthesized sound, including the two new missions, with mute and volume keys (built ahead of the rest of M6, user request, 2026-12-22). The user likes it (2026-12-23)
 - [ ] **R9** Title, controls, settings and credits with attribution
 - [ ] **G8** Chinook weather event; balance pass
 - [ ] **V4** Performance, load size, Safari and Firefox

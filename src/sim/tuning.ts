@@ -485,6 +485,10 @@ export const CALLS = {
   often: { medevac: 1, fire: 1, jam: 0.8, rescue: 1, pursuit: 1 },
   /** The same for the kind that came last. Lower gives more variety. */
   again: 0.3,
+  /** Added to that for every call a kind has waited. Higher takes turns more strictly. */
+  waited: 0.5,
+  /** A kind left out for this many calls in a row is next. */
+  overdue: 5,
   /** Reputation won and lost with each kind. Nobody minds a jam that sorts itself out, or a call never begun because of another one. */
   won: { medevac: 7, fire: 9, jam: 5, rescue: 9, pursuit: 7 },
   lost: { medevac: 4, fire: 4, jam: 0, rescue: 4, pursuit: 2 },
@@ -493,7 +497,7 @@ export const CALLS = {
   /** …which counts from this reputation on. */
   strictAt: 60,
   /** 0…1. Chance that trouble on the road left behind by something else becomes the next call. */
-  caused: 0.6,
+  caused: 0.3,
   /** 0…1. Chance that a patient draws a crowd that blocks the road. */
   crowd: 0.3,
   /** s such trouble lasts after its cause is over. */
@@ -678,10 +682,10 @@ export const JAM = {
   radius: 40,
   earshot: 40,
   /** s of shouting from close by to clear it, at reputation 0 and at 100. */
-  shout: 10,
-  shoutHard: 24,
+  shout: 4,
+  shoutHard: 8,
   /** 0…1. How well the shouting works at the very edge. */
-  faint: 0.5,
+  faint: 0.7,
   /** s between answers from below. */
   answer: 7,
   /** m around the middle where drivers have given up. */

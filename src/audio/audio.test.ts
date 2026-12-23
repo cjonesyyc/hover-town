@@ -41,7 +41,10 @@ describe('the sounds themselves', () => {
     expect(loudest([make(1, (t) => Math.sin(2 * Math.PI * 997 * t))], RATE)).toBeCloseTo(-3.01, 1);
   });
   it('leave the rotor well under everything that has something to say', () => {
-    for (const loud of ['crash', 'win', 'lose', 'dispatch', 'spotted', 'splash', 'megaphone', 'orderOk'] as const) expect(LEVELS[loud] - LEVELS.rotor).toBeGreaterThanOrEqual(6);
+    for (const loud of ['crash', 'win', 'lose', 'dispatch', 'spotted', 'splash', 'orderOk'] as const) expect(LEVELS[loud] - LEVELS.rotor).toBeGreaterThanOrEqual(6);
+    // Held for seconds at a time, so clearly there but never loud.
+    expect(LEVELS.megaphone - LEVELS.rotor).toBeGreaterThanOrEqual(3);
+    expect(LEVELS.megaphone - LEVELS.rotor).toBeLessThan(6);
   });
 });
 

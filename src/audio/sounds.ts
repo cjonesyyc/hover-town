@@ -139,7 +139,11 @@ export const LOOPS = {
     for (let i = 0; i < 80; i++) add(out, drop(r), r() * 4, 0.15, true);
     return out;
   },
-  megaphone: (r: Rng) => horn(add(make(6, () => 0), babble(r, 5.8, 165, 0.95, 0.02)), 330, 2000, 3.2),
+  /** Two soft whoops and a rest. A voice was here before, but nobody wants to hear that for long. */
+  megaphone: () => {
+    const whoop = () => shape(filter(tone(0.3, (t) => 290 + 210 * Math.sin((Math.min(1, t / 0.3) * Math.PI) / 2), [1, 0.3, 0.12]), 'low', 1200), (t) => swell(t, 0.3, 0.05, 0.14));
+    return add(add(make(2.2, () => 0), whoop(), 0.02), whoop(), 0.4);
+  },
 } satisfies Record<string, (r: Rng) => Wave>;
 
 export const SHOTS = {

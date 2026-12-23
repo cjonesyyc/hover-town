@@ -39,7 +39,7 @@ export interface Around {
  * Chooses when and where calls come in, runs them, pays for them, and shows their people. The career so far
  * says how many calls there were and which unlocks were announced; `luck` decides everything random.
  */
-export const createDirector = (world: World, luck: number, base: Place, findPrisms: (x: number, z: number, r: number) => Prism[], slots: Slots, career: Pick<Career, 'calls' | 'heard' | 'news' | 'met'>) => {
+export const createDirector = (world: World, luck: number, base: Place, findPrisms: (x: number, z: number, r: number) => Prism[], slots: Slots, career: Pick<Career, 'calls' | 'heard' | 'news' | 'met' | 'recent'>) => {
   let offered = career.calls, { heard, news } = career, met: readonly NewKind[] = career.met, quiet = 0;
   const rng = createRng(luck ^ 0xca115);
   const roads = roadsOf(world);
@@ -56,8 +56,11 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
   let untilNext: number = CALLS.first;
   let damage = 0;
   /** The kind being looked for, the trouble it is about, and the places tried so far. */
-  let wanted: { kind: Kind; cause?: Cause; tries: number } | null = null;
-  let last: Kind | null = null;
+  let wanted: { kind: Kind; cause?: Cause; tries: number; skip: readonly Kind[] } | null = null;
+  let recent: readonly Kind[] = career.recent;
+  const remember = (kind: Kind) => { recent = [...recent, kind].slice(-CALLS.overdue); };
+  /** Calls since a kind last came; at least as many as are remembered. */
+  const waits = (kind: Kind) => { const i = recent.lastIndexOf(kind); return i < 0 ? recent.length : recent.length - 1 - i; };
   let troubles: (Cause & { left: number; call: Call | null })[] = [];
   let parked = 0;
   const age = new Map<Call, number>();
@@ -77,19 +80,24 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
 
   /** Newer kinds come with some reputation, or simply after a few calls. */
   const comes = (kind: NewKind, reputation: number) => reputation >= CALLS.unlocks[kind] || offered >= CALLS.anyway[kind];
-  /** `skip`: a kind there was no place for just now. */
-  const choose = (reputation: number, skip: Kind | null = null): NonNullable<typeof wanted> => {
+  /** `skip`: kinds there was no place for just now. */
+  const choose = (reputation: number, skip: readonly Kind[] = []): NonNullable<typeof wanted> => {
     // Everybody starts with the same kind, the one that needs only flying and landing.
-    if (offered === 0 && !skip) return { kind: 'medevac', tries: 0 };
+    if (offered === 0 && !skip.length) return { kind: 'medevac', tries: 0, skip };
     // Then nobody waits long for something they have never done.
-    const fresh = NEW_KINDS.find((k) => k !== skip && offered >= CALLS.anyway[k] && !met.includes(k));
-    if (fresh) return { kind: fresh, tries: 0 };
-    const cause = troubles.find((t) => !running.some((c) => c.jam && flat(c.jam, t) < 200));
-    if (cause && rng() < CALLS.caused) { troubles = troubles.filter((t) => t !== cause); return { kind: 'jam', cause, tries: 0 }; }
-    const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => k !== skip && (k !== 'fire' || reputation >= CALLS.fires) && ((k !== 'rescue' && k !== 'pursuit') || comes(k, reputation)));
-    const weights = kinds.map((k) => CALLS.often[k] * (k === last ? CALLS.again : 1));
+    const fresh = NEW_KINDS.find((k) => !skip.includes(k) && offered >= CALLS.anyway[k] && !met.includes(k));
+    if (fresh) return { kind: fresh, tries: 0, skip };
+    const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => !skip.includes(k) && (k !== 'fire' || reputation >= CALLS.fires) && ((k !== 'rescue' && k !== 'pursuit') || comes(k, reputation)));
+    // No place for any of them: start over.
+    if (!kinds.length) return { kind: 'medevac', tries: 0, skip: [] };
+    const overdue = kinds.find((k) => waits(k) >= CALLS.overdue);
+    if (overdue) return { kind: overdue, tries: 0, skip };
+    // Never one jam right after another.
+    const cause = recent.at(-1) === 'jam' ? undefined : troubles.find((t) => !running.some((c) => c.jam && flat(c.jam, t) < 200));
+    if (cause && rng() < CALLS.caused) { troubles = troubles.filter((t) => t !== cause); return { kind: 'jam', cause, tries: 0, skip }; }
+    const weights = kinds.map((k) => CALLS.often[k] * (CALLS.again + CALLS.waited * waits(k)));
     let pick = rng() * weights.reduce((sum, w) => sum + w, 0);
-    return { kind: kinds.find((_, i) => (pick -= weights[i]!) < 0) ?? 'medevac', tries: 0 };
+    return { kind: kinds.find((_, i) => (pick -= weights[i]!) < 0) ?? 'medevac', tries: 0, skip };
   };
 
   const step = ({ heli, events, reputation, seats, water, waiting, street, board }: Around): { missions: Mission[]; paid: number; credit: number } => {
@@ -146,11 +154,13 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
       }, offered + 1);
       if (!call) {
         // Not every world has room for every kind.
-        if (++wanted.tries >= CALLS.persist / (cause ? 5 : 1)) wanted = choose(reputation, kind);
+        if (++wanted.tries >= CALLS.persist / (cause ? 5 : 1)) {
+          wanted = choose(reputation, [...wanted.skip, kind]);
+        }
         continue;
       }
       wanted = null;
-      last = kind;
+      remember(kind);
       offered++;
       if ((kind === 'rescue' || kind === 'pursuit') && !met.includes(kind)) met = [...met, kind];
       running.push(call);
@@ -191,5 +201,5 @@ export const createDirector = (world: World, luck: number, base: Place, findPris
     for (const { actor, slot } of cast) slots.put(slot, actor.x, actor.y, actor.z, actor.state);
     return { missions: [...running.map((c) => c.mission), ...finished.map((f) => f.mission)].map((m) => ({ ...m, target: { ...m.target } })), paid, credit };
   };
-  return { step, people, fires, jams, rafts, chasers, rushers, raftNear, carrying, get offered() { return offered; }, get heard() { return heard; }, get news() { return news; }, get met(): NewKind[] { return [...met]; } };
+  return { step, people, fires, jams, rafts, chasers, rushers, raftNear, carrying, get offered() { return offered; }, get heard() { return heard; }, get news() { return news; }, get met(): NewKind[] { return [...met]; }, get recent(): Kind[] { return [...recent]; } };
 };

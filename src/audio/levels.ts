@@ -18,7 +18,7 @@ export const LEVELS = {
   siren: -28,
   getaway: -31,
   pour: -30,
-  megaphone: -24,
+  megaphone: -28,
 
   crash: -15,
   bump: -20,

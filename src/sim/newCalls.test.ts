@@ -37,6 +37,23 @@ it('a career saved before these calls existed loads as it was, and meets both wi
   }
 });
 
+it('every kind keeps coming round, also when the game is reloaded after each call', () => {
+  for (const seed of [1, 2, 3, 4]) {
+    let save = careerWith(seed, { reputation: 20, calls: 6 });
+    const came: string[] = [];
+    for (let i = 0; i < 18; i++) { const p = pilot(world, seed, save); for (let t = 0; t < 60 && !active(p); t++) p.fly(1); came.push(active(p)!.type); save = p.save(); }
+    for (const kind of ['medevac', 'fire', 'jam', 'rescue', 'pursuit']) {
+      const at = [-1, ...came.flatMap((k, i) => (k === kind ? [i] : [])), came.length], gap = Math.max(...at.slice(1).map((v, i) => v - at[i]! - 1));
+      expect(gap, `${kind} in ${came.join(' ')}`).toBeLessThanOrEqual(8);
+    }
+  }
+});
+
+it('somebody whose save says nothing about it gets a patient next', () => {
+  const save = JSON.stringify({ ...JSON.parse(old(40, 20)) as object, news: 2, met: ['rescue', 'pursuit'] });
+  for (const seed of [1, 2, 3]) expect(kinds(save, seed, 1)).toEqual(['medevac']);
+});
+
 it('the radio announces the new kinds, once, and not after they were met', () => {
   const told = (p: ReturnType<typeof pilot>) => lines(p, 'update').filter((t) => (NEW_KIND_LINES as readonly string[]).includes(t));
   const p = pilot(world, 1, careerWith(1, { reputation: 7, calls: 1, heard: 1, news: 0, met: [] }));
@@ -51,7 +68,7 @@ it('the radio announces the new kinds, once, and not after they were met', () =>
 });
 
 it('nonsense in the new part of a save does no harm', () => {
-  for (const extra of [{ news: -3, met: 'rescue' }, { news: 1e9, met: ['rescue', 'rescue', 'bank robbery', 7] }, { news: null, met: null }]) {
+  for (const extra of [{ news: -3, met: 'rescue' }, { news: 1e9, met: ['rescue', 'rescue', 'bank robbery', 7] }, { news: null, met: null }, { recent: 'jam' }, { recent: ['jam', 'tea'] }]) {
     const p = pilot(world, 1, JSON.stringify({ ...JSON.parse(old(30, 9)) as object, ...extra }));
     p.fly(5);
     expect(createSim(world, 5, p.save()).save()).toBe(p.save());
