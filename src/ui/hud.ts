@@ -18,6 +18,11 @@ const STEP = 520;
 const RADAR_W = 46, RADAR_H = 44, EDGES = 4;
 /** Width of the figures beside the radar. */
 const FIGURES = 118;
+/**
+ * The badge that the free plan of the site's host puts in the bottom right corner, in screen pixels: it stays in
+ * full view and the figures stand above it. 0 without one. A taller frame is an opened one, which may cover them.
+ */
+const badgeHeight = (): number => Math.min(64, document.getElementById('nl-badge-frame')?.offsetHeight ?? 0);
 /** Ticks a change of money or reputation stays on show, and the answer to an order. */
 const NEWS = 270;
 /** Most rows of a message shown at once. */
@@ -70,6 +75,15 @@ export const createHud = (root: HTMLElement, world: World) => {
   let W = 0, H = 0;
   /** Room for the message line, and how far its bottom is from the screen's. */
   let lineWide = 0, lineUp = 0;
+  /** Panel pixels kept free under the right corner's figures. */
+  let under = 0;
+  const makeRoom = () => {
+    under = Math.ceil(badgeHeight() / dot);
+    // Between the corners where they leave room, else above them.
+    const between = W - 2 * (EDGES + RADAR_W + 8 + FIGURES);
+    lineWide = between >= 230 ? between : W - 124;
+    lineUp = between >= 230 ? EDGES : EDGES + Math.max(RADAR_H + 8, under + 28);
+  };
   const cols = () => Math.floor((lineWide - 8) / (GLYPH + 1));
   /** Top of what stands in the bottom corners. */
   const low = () => H - EDGES - RADAR_H - 2;
@@ -130,7 +144,7 @@ export const createHud = (root: HTMLElement, world: World) => {
   /** Money above the stars in the bottom right corner. A change shows for a while in place of the sum. `named` = say what the stars are. */
   const purse = (sum: string, cash: number, reputation: number, fame: number, named: boolean) => {
     const news = fame ? `${fame > 0 && Math.floor(reputation / 20) > Math.floor((reputation - fame) / 20) ? 'NEW STAR! ' : ''}REPUTATION ${signed(fame)}` : named ? 'REPUTATION' : '';
-    const starry = fame ? 0 : 43 + (named ? 5 : 0), w = Math.max(textWidth(sum), (news ? textWidth(news) : 0) + starry) + 8, x = W - EDGES - w, y = H - EDGES - 24;
+    const starry = fame ? 0 : 43 + (named ? 5 : 0), w = Math.max(textWidth(sum), (news ? textWidth(news) : 0) + starry) + 8, x = W - EDGES - w, y = H - EDGES - under - 24;
     glass(x, y, w, 24);
     text(sum, x + w - 4 - textWidth(sum), y + 3, cash < 0 ? AMBER : GREEN);
     if (news) text(news, x + 4, y + 14, fame < 0 ? AMBER : fame > 0 ? GREEN : SOFT);
@@ -152,7 +166,7 @@ export const createHud = (root: HTMLElement, world: World) => {
   const gaugeRow = (m: number, zero: number, tall: number) => zero - Math.round(Math.sqrt(Math.min(1, Math.max(0, m) / GAUGE_TOP)) * tall);
   /** Height over what is below, beside the picture: metres on the left, `word` underneath. Returns the row of 0 m. */
   const gauge = (value: string, word: string, alarm: boolean, tall: number) => {
-    const w = 44, x = W - EDGES - w, h = 74, y = H - EDGES - 24 - 4 - h, zero = y + 4 + tall;
+    const w = 44, x = W - EDGES - w, h = 74, y = H - EDGES - under - 24 - 4 - h, zero = y + 4 + tall;
     glass(x, y, w, h);
     for (const m of [0, 2, 5, 10, 20, 30]) {
       const at = gaugeRow(m, zero, tall);
@@ -310,11 +324,8 @@ export const createHud = (root: HTMLElement, world: World) => {
       canvas.style.width = `${W * s}px`;
       canvas.style.height = `${H * s}px`;
       canvas.style.position = 'relative';
-      // Between the corners where they leave room, else above them.
-      const between = W - 2 * (EDGES + RADAR_W + 8 + FIGURES);
-      lineWide = between >= 230 ? between : W - 124;
-      lineUp = between >= 230 ? EDGES : EDGES + RADAR_H + 8;
       dot = s;
+      makeRoom();
       pointer.resize(s);
       drawn = -Infinity;
     },
@@ -351,6 +362,7 @@ export const createHud = (root: HTMLElement, world: World) => {
       // Twenty times a second is plenty for figures.
       if (Math.abs(snap.tick - drawn) < 3) { drawMaps(snap, chosen); return; }
       drawn = snap.tick;
+      makeRoom();
       situation.river = call?.type === 'fire' && call.status === 'active' ? river(heli.pos.x, heli.pos.z, call.target.x, call.target.z) : null;
       if (call?.type === 'rescue' && call.status === 'active' && call.stage !== 'deliver' && call.stage !== 'unload') countRaft(snap, call);
       const first = waterFirst(situation);
