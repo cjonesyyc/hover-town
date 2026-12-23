@@ -104,8 +104,9 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 - Later (world-data): the bridge at (-962,2999) ends with the map; dark wedges at (-3480,-80); a flat piece near (530,1330); a footbridge at (-5067,507) stops short of its building; cars overhang the deck at (870,-670) and (3320,-345); 350 m of unnamed access road still runs into 28 buildings
 
 ## Landmarks, second set (user request, 2026-12-23), after the clean-up
-- [ ] **L1** (renderer) Six more buildings made to look like the real ones: Central Library, City Hall (old sandstone hall and the Municipal Building), Studio Bell, Brookfield Place, Suncor Energy Centre, Eighth Avenue Place. No company logos or signs. *Check:* pictures of each beside public descriptions; collision still fits the shape; 60 fps
-  - Likely records, matched by place, size and height (confirm in pictures): library 2371932 (644,-81); old City Hall 1375573 (478,-146); Municipal Building 1562164 (524,-89); Studio Bell 2333621 (803,20) and 1004799 (745,18), its bridge 2675911 (764,15); Brookfield Place 2300928 (-127,-270); Suncor Energy Centre 1557082 (15,-355); Eighth Avenue Place 2482127 (-616,-67)
+- [x] **L1** (renderer) Six more buildings made to look like the real ones: Central Library, City Hall (old sandstone hall and the Municipal Building), Studio Bell, Brookfield Place, Suncor Energy Centre, Eighth Avenue Place. No company logos or signs. *Check:* pictures of each beside public descriptions; collision still fits the shape; 60 fps
+  - Records confirmed by the City's names or shapes; ids and hand corrections are in `src/render/mesh/downtown.ts` and `pipeline/shapes.ts`. Pictures: `node src/render/bench/land.ts`. Reference photos (never used in the game): `data/raw/landmarks/`, sources in `sources.txt`
+  - Later: a good photo of Brookfield Place; the Library's raised front is shallow; small notches on the lower Eighth Avenue tower's top; Studio Bell's walls curve inwards in reality; far shimmer on Telus Sky (0.5%, older than this)
 
 **Gate – you fly around them.** Then maybe: BMO Centre, Centre Street Bridge arches and lions, Reconciliation Bridge, Palliser, SAIT Heritage Hall.
 

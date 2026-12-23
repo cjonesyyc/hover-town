@@ -64,6 +64,43 @@ const stagger = (frame: Rgb, panes: readonly Rgb[], w: number, h: number): Paint
   });
 };
 
+/**
+ * Hexagons, each split into three four-sided panels, 7 by 8 to the picture so it repeats without a seam.
+ * Panes come in clusters: a hexagon is likelier to have some next to one that has. `share` is how many hexagons do.
+ */
+const hexagons = (share: number): Paint => (p) => {
+  const NX = 7, NY = 8, w = SIZE / NX, h = SIZE / NY;
+  const PANES: Rgb[] = [[134, 156, 172], [104, 132, 152], [158, 178, 186], [134, 156, 172], [104, 132, 152], [76, 94, 108]];
+  const wild = Array.from({ length: NX * NY }, () => p.random());
+  const cells = wild.map((v, i) => {
+    const glassy = (v + wild[(i + 1) % wild.length]!) / 2 < share;
+    return { turn: p.random() < 0.5 ? 0 : 1, panels: [0, 1, 2].map((): Rgb => (glassy && p.random() < 0.45 + share * 0.5 ? p.pick(PANES) : [251, 251, 250])) };
+  });
+  const owner = (x: number, y: number) => {
+    let best = Infinity, id = 0, angle = 0;
+    const row = Math.floor(y / h);
+    for (let j = row - 1; j <= row + 1; j++) for (let i = -1; i <= NX; i++) {
+      const cx = (i + (((j % 2) + 2) % 2 ? 1 : 0.5)) * w, cy = (j + 0.5) * h, d = Math.hypot(x - cx, y - cy);
+      if (d < best) { best = d; id = (((j % NY) + NY) % NY) * NX + ((i % NX) + NX) % NX; angle = Math.atan2(y - cy, x - cx); }
+    }
+    const third = Math.floor(((angle + Math.PI / 6 + (cells[id]!.turn * Math.PI) / 3 + 4 * Math.PI) / (2 * Math.PI)) * 3) % 3;
+    return { key: id * 3 + third, color: cells[id]!.panels[third]! };
+  };
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const here = owner(x + 0.5, y + 0.5), left = owner(x + 1.5, y + 0.5), up = owner(x + 0.5, y + 1.5);
+    const pane = here.color[0] < 200;
+    // A thin joint, faint between white panels and pale between panes.
+    if (here.key !== left.key || here.key !== up.key) p.dot(x, y, pane ? [186, 196, 202] : [239, 241, 241]);
+    else p.dot(x, y, here.color, 1 + (p.random() - 0.5) * 0.03);
+  }
+};
+/** Smooth curtain wall: runs of panes, a line at every floor and an upright every 1.5 m. */
+const smooth = (panes: readonly Rgb[], floor: Rgb, upright: Rgb, run: number): Paint => (p) => {
+  grid(16, (x, y) => { if (x === 0) for (let i = 0; i < SIZE; i += run) p.rect(i, y, run, 16, p.pick(panes), 0.03); });
+  for (let y = 0; y < SIZE; y += 16) p.rect(0, y, SIZE, 1, floor, 0.03);
+  for (let x = 0; x < SIZE; x += 8) p.rect(x, 0, 1, SIZE, upright, 0.03);
+};
+
 /** Landing pad: dark disc, bright ring and a big letter. */
 const pad = (mark: Rgb, letter: readonly string[]): Paint => (p) => {
   p.fill([84, 86, 90], 0.12);
@@ -175,6 +212,32 @@ const PAINT: Record<LayerName, Paint> = {
   seam: (p) => { p.fill([236, 236, 236], 0.05); for (let x = 0; x < SIZE; x += 8) p.rect(x, 0, 2, SIZE, [188, 188, 188], 0.04); },
   pixelGlass: stagger([50, 56, 66], [[126, 164, 196], [142, 178, 206], [112, 150, 184], [156, 190, 214]], 14, 10),
   pixelDark: stagger([58, 60, 68], [[164, 182, 200], [146, 168, 190], [120, 142, 166]], 7, 8),
+  hexWhite: hexagons(0.34),
+  hexGlass: hexagons(0.78),
+  // Mirrored blue glass between pale blue rails.
+  mirror: (p) => {
+    smooth([[84, 114, 146], [94, 126, 160], [106, 140, 174], [78, 106, 138]], [172, 198, 220], [88, 116, 148], 16)(p);
+    for (let y = 0; y < SIZE; y += 16) p.rect(0, y + 1, SIZE, 2, [158, 186, 212], 0.03).rect(0, y + 9, SIZE, 1, [116, 146, 176], 0.03);
+  },
+  // Glazed tiles, half a metre by one, no two quite the same.
+  bronze: (p) => {
+    for (let y = 0; y < SIZE; y += 8) for (let x = 0; x < SIZE; x += 4) p.rect(x, y, 4, 8, p.pick([[142, 122, 102], [134, 115, 97], [148, 128, 106], [128, 111, 95], [158, 136, 112]]), 0.04);
+    for (let y = 0; y < SIZE; y += 8) p.rect(0, y, SIZE, 1, [106, 91, 77], 0.05);
+  },
+  deepGlass: smooth([[56, 80, 108], [62, 88, 118], [52, 74, 100]], [84, 110, 138], [66, 92, 120], 16),
+  // Bands of polished red-brown stone and dark windows.
+  redStone: (p) => {
+    p.fill([158, 108, 94], 0.05);
+    grid(16, (x, y) => {
+      p.rect(x, y + 7, 16, 8, [82, 66, 68], 0.05).rect(x, y + 12, 16, 3, [96, 80, 82], 0.04).rect(x + 7, y + 7, 1, 8, [108, 82, 78]).rect(x + 15, y + 7, 1, 8, [108, 82, 78]);
+    });
+  },
+  // Silvery glass, all of one tone, with a broad pale upright every 3 m that lasts into the distance.
+  fineGlass: (p) => {
+    p.fill([120, 144, 164], 0.03);
+    for (let y = 0; y < SIZE; y += 16) p.rect(0, y, SIZE, 1, [107, 130, 150], 0.02);
+    for (let x = 0; x < SIZE; x += 16) p.rect(x, 0, 3, SIZE, [164, 182, 195], 0.02);
+  },
   padBase: pad([232, 184, 64], ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.']),
   padHospital: pad([246, 246, 240], ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#']),
 };

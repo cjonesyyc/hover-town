@@ -3,6 +3,7 @@ import { createFakeWorld } from '../contracts/fakeWorld.ts';
 import { tileOrigin } from '../contracts/index.ts';
 import type { Building, DeckSpan, RoadLine, World } from '../contracts/index.ts';
 import { loadWorldFromDisk } from '../world/disk.ts';
+import { downtown, EIGHTH, SUNCOR } from './mesh/downtown.ts';
 import { addPeaceBridge, placeBuilding, saddleHeight } from './mesh/landmarks.ts';
 import { CELLS, FULL_INDEX, terrainIndex } from './mesh/terrain.ts';
 import { createUrbanMap } from './mesh/urban.ts';
@@ -42,6 +43,24 @@ describe('landmarks', () => {
       expect(box[4]).toBeLessThanOrEqual(solid + 0.1);
       expect(box[4]).toBeGreaterThan(solid - 1.5);
       expect(index.length / 3).toBeLessThan(6000);
+    }
+  });
+  it('the second set is found by number, small, and draws no higher than it is solid', async () => {
+    const world = await loadWorldFromDisk();
+    for (const id of Object.keys(downtown).map(Number)) {
+      const { b, ox, oz } = world.buildings.find((p) => p.b.id === id)!;
+      const draw = (shape: Building) => { const out = new MeshWriter(); placeBuilding(out, shape, ox, oz, 0, 0, undefined); return out.finish()!; };
+      const { box, index, position } = draw(b);
+      expect(position.every(Number.isFinite)).toBe(true);
+      // Eighth Avenue Place is two towers whose solids come in many strips.
+      expect(index.length / 3).toBeLessThan(id === 2482127 ? 1800 : 1500);
+      const solid = Math.max(...b.parts.map((p) => p.top)) / 10;
+      expect(Math.abs(box[4]! - solid)).toBeLessThan(0.6);
+      // The solids are cut into strips (pipeline/shapes.ts), so the big roof comes down to where the City measured its low edge.
+      const slope = id === 1557082 ? SUNCOR[0]! : id === 2482127 ? EIGHTH[6]! : undefined;
+      if (!slope) continue;
+      const [x, z, h] = slope.plane[2];
+      expect(position.some((_, i) => i % 3 === 0 && Math.hypot(position[i]! + ox - x, position[i + 1]! - b.base / 10 - h, position[i + 2]! + oz - z) < 1.5)).toBe(true);
     }
   });
   it('the arena roof is a saddle: high east and west, low north and south', () => {

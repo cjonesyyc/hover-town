@@ -193,3 +193,66 @@ export const insidePoints = (p: Polygon, count = 40): [number, number][] => {
   }
   return [centroid(p.outer)];
 };
+
+/**
+ * The parts of a simple ring where `nx * x + nz * z <= limit`, each a simple ring of its own. Unlike
+ * `clipHalfPlane` it never joins two pieces of a U shape along the cut.
+ */
+export const splitByLine = (ring: readonly number[], nx: number, nz: number, limit: number): number[][] => {
+  const points = Array.from({ length: ring.length / 2 }, (_, i): [number, number] => [ring[2 * i]!, ring[2 * i + 1]!]);
+  const side = points.map(([x, z]) => nx * x + nz * z - limit);
+  const first = side.findIndex((d) => d > 0);
+  if (first < 0) return [ring.slice()];
+  // Walking from a point outside, each run of points inside starts and ends on the line.
+  const runs: [number, number][][] = [];
+  for (let k = 0; k < points.length; k++) {
+    const i = (first + k) % points.length, j = (i + 1) % points.length;
+    const a = side[i]!, b = side[j]!;
+    if (a <= 0) runs.at(-1)!.push(points[i]!);
+    if (a <= 0 !== b <= 0) {
+      const t = a / (a - b);
+      const cross: [number, number] = [points[i]![0] + (points[j]![0] - points[i]![0]) * t, points[i]![1] + (points[j]![1] - points[i]![1]) * t];
+      if (a > 0) runs.push([cross]);
+      else runs.at(-1)!.push(cross);
+    }
+  }
+  // In order along the line, the inside of the ring lies between the 1st and 2nd crossing, the 3rd and 4th, and so on.
+  const along = ([x, z]: [number, number]) => x * nz - z * nx;
+  const ends = runs.flatMap((run, r) => [{ r, start: true, at: along(run[0]!) }, { r, start: false, at: along(run.at(-1)!) }])
+    .sort((a, b) => a.at - b.at || a.r - b.r);
+  /** The run that follows each run round its piece: the one starting across the line from where it ends. */
+  const next = new Map<number, number>();
+  for (let i = 0; i + 1 < ends.length; i += 2) {
+    const [p, q] = [ends[i]!, ends[i + 1]!];
+    if (p.start === q.start) throw new Error('splitByLine: the ring crosses itself');
+    next.set(p.start ? q.r : p.r, p.start ? p.r : q.r);
+  }
+  const done = new Set<number>(), pieces: number[][] = [];
+  runs.forEach((_, start) => {
+    const piece: number[] = [];
+    for (let r = start; !done.has(r); r = next.get(r)!) {
+      done.add(r);
+      piece.push(...runs[r]!.flat());
+    }
+    if (piece.length >= 6) pieces.push(piece);
+  });
+  return pieces;
+};
+
+/** Convex hull of [x, z] points, as a ring. */
+export const convexHull = (points: readonly [number, number][]): number[] => {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (list: [number, number][]) => {
+    const out: [number, number][] = [];
+    for (const p of list) {
+      while (out.length > 1) {
+        const [a, b] = [out.at(-2)!, out.at(-1)!];
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(sorted), ...half([...sorted].reverse())].flat();
+};

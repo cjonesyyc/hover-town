@@ -94,7 +94,7 @@ const joined = joinOutlines(records, outlines);
 const need = needPolygon(records, outlines, joined, (outline) =>
   roadInside(outline, streets) >= 2 || skywalks.near(outline.box).some((w) => insidePoints(w.polygon).some(([x, z]) => inPolygon(outline, x, z))));
 const { polygons, bytes } = await loadPolygons([...need.keys()]);
-const { outcomes, repairs, lifted, unsure, high, cut, overhung, trimmed } = assemble({ records, outlines, joined, need, polygons, heightAt, raise, corridors, lanes });
+const { outcomes, repairs, lifted, unsure, high, cut, overhung, trimmed, shapes } = assemble({ records, outlines, joined, need, polygons, heightAt, raise, corridors, lanes });
 const count = <T>(items: readonly T[], key: (item: T) => string) => {
   const counts: Record<string, number> = {};
   for (const item of items) counts[key(item)] = (counts[key(item)] ?? 0) + 1;
@@ -111,6 +111,7 @@ console.log(`buildings: ${need.size} needed the full polygon (${count([...need.v
 console.log(`buildings: ${built.length} placed (${(100 * built.length / records.length).toFixed(2)}%), from ${count(built, (o) => o.source)}`);
 console.log(`buildings: ${dropped.length} discarded (${count(dropped, (o) => o.dropped) || 'none'})`);
 console.log(`buildings: repairs ${Object.entries(repairs).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+print(shapes);
 if (!only) console.log(`buildings: ${outlines.length - claimed.size} 2D outlines have no 3D record and are not used`);
 
 const byHow = count(lifted, (l) => l.how);

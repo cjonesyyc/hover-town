@@ -1,7 +1,9 @@
 import type { Building, RoadLine } from '../../contracts/index.ts';
-import { light, type Rgb } from '../look.ts';
+import type { Rgb } from '../look.ts';
 import { addBuilding, addParts, STYLES } from './buildings.ts';
 import { layerIndex, type LayerName } from './layers.ts';
+import { downtown } from './downtown.ts';
+import { cut, drum, face, type P } from './shapes.ts';
 import type { MeshWriter } from './writer.ts';
 
 /**
@@ -9,29 +11,6 @@ import type { MeshWriter } from './writer.ts';
  * All facts are from public descriptions; the geometry is original.
  */
 const RED: Rgb = [214, 42, 44], WHITE: Rgb = [250, 248, 240], CONCRETE: Rgb = [222, 214, 198], GLASS: Rgb = [66, 92, 112], STEEL: Rgb = [170, 176, 180], ROOF_GLASS: Rgb = [150, 186, 200];
-type P = readonly [number, number, number];
-
-/** One flat face, corners counter-clockwise from the front. */
-const face = (out: MeshWriter, tint: Rgb, layer: number, pts: readonly P[], both = false): void => {
-  const [a, b, c] = pts as [P, P, P];
-  const nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]);
-  const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
-  const nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  const l = Math.hypot(nx, ny, nz) || 1;
-  for (const s of both ? [1, -1] : [1]) {
-    const ids = pts.map(([x, y, z]) => out.vert(x, y, z, (x + z) / 12, y / 12, tint, light((s * nx) / l, (s * ny) / l, (s * nz) / l), layer));
-    for (let i = 1; i + 1 < ids.length; i++) s > 0 ? out.tri(ids[0]!, ids[i]!, ids[i + 1]!) : out.tri(ids[0]!, ids[i + 1]!, ids[i]!);
-  }
-};
-/** Band of a round tower between two heights. */
-const drum = (out: MeshWriter, cx: number, cz: number, y0: number, r0: number, y1: number, r1: number, sides: number, tint: Rgb, layer: number): void => {
-  const at = (k: number, y: number, r: number): P => [cx + Math.cos((k / sides) * 2 * Math.PI) * r, y, cz + Math.sin((k / sides) * 2 * Math.PI) * r];
-  for (let k = 0; k < sides; k++) {
-    const pts = [at(k + 1, y0, r0), at(k, y0, r0), at(k, y1, r1), at(k + 1, y1, r1)];
-    face(out, tint, layer, r0 < 0.01 ? pts.slice(1) : r1 < 0.01 ? pts.slice(0, 3) : pts);
-  }
-};
-const cut = (b: Building, keep: (p: Building['parts'][number]) => boolean): Building => ({ ...b, parts: b.parts.filter(keep) });
 
 /** Slim concrete shaft that flares into a red and glass pod, with a toothed red crown and a mast. */
 const calgaryTower = (out: MeshWriter, b: Building, dx: number, dz: number, grid?: Float32Array): void => {
@@ -215,7 +194,9 @@ export const addPeaceBridge = (out: MeshWriter, road: RoadLine, ox: number, oz: 
 export const placeBuilding = (
   out: MeshWriter, b: Building, ox: number, oz: number, dx: number, dz: number, land: Parameters<typeof addBuilding>[4], grid?: Float32Array,
 ): void => {
-  if (b.landmark === 'calgary-tower' && b.parts.some((p) => p.bottom !== undefined && p.ring.length > 40)) calgaryTower(out, b, dx, dz, grid);
+  const known = downtown[b.id];
+  if (known) known(out, b, { ox, oz, dx, dz }, grid);
+  else if (b.landmark === 'calgary-tower' && b.parts.some((p) => p.bottom !== undefined && p.ring.length > 40)) calgaryTower(out, b, dx, dz, grid);
   else if (b.landmark === 'the-bow') theBow(out, b, dx, dz, grid);
   else if (b.landmark === 'saddledome') saddledome(out, b, dx, dz, ox, oz, grid);
   else if (b.landmark === 'bankers-hall') bankersHall(out, b, ox, dx, dz, grid);

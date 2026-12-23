@@ -4,6 +4,7 @@ export const LAYERS = [
   'metal', 'sandstone', 'roof', 'shingle', 'asphalt', 'plain', 'field',
   'paint', 'diagrid', 'padBase', 'padHospital',
   'granite', 'seam', 'pixelGlass', 'pixelDark',
+  'hexWhite', 'hexGlass', 'mirror', 'bronze', 'deepGlass', 'redStone', 'fineGlass',
 ] as const;
 export type LayerName = (typeof LAYERS)[number];
 export const layerIndex = Object.fromEntries(LAYERS.map((name, i) => [name, i])) as Record<LayerName, number>;

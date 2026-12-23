@@ -7,10 +7,11 @@ import type { Building, BuildingKind } from '../src/contracts/types.ts';
 import { AREA, lonLatBox, lonLatToWorld } from './lib/area.ts';
 import { cached, cachedPages, soqlUrl } from './lib/download.ts';
 import { mergeFaces, parseFaces, type Face, type Loop } from './lib/faces.ts';
-import { area, boxOf, centroid, inPolygon, inRing, insidePoints, polygonArea, ringDistance, simplify, toTileRing, type Box, type Polygon } from './lib/geo.ts';
+import { area, boxOf, centroid, convexHull, inPolygon, inRing, insidePoints, polygonArea, ringDistance, simplify, toTileRing, type Box, type Polygon } from './lib/geo.ts';
 import type { Grid } from './lib/spatial.ts';
 import { clearStreets, laneOverlap, OVERHANG, raiseSkywalks, raiseTowerPod, type Corridor, type Part, type RaiseContext, type Raised } from './raised.ts';
 import { RAW_DIR } from './lib/paths.ts';
+import { reshape } from './shapes.ts';
 
 const DATA_3D = 'cchr-krqg';
 const DATA_2D = 'uc4c-6kbd';
@@ -188,20 +189,7 @@ const sizeOf = (loop: Loop) => area(loop.flatMap(([lon, lat]) => lonLatToWorld(l
 
 /** Convex hull of [x, z] points, at least 3 m across, for a mast or spire. */
 const hull = (points: [number, number][]): number[] => {
-  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const half = (list: [number, number][]) => {
-    const out: [number, number][] = [];
-    for (const p of list) {
-      while (out.length > 1) {
-        const [a, b] = [out.at(-2)!, out.at(-1)!];
-        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
-        out.pop();
-      }
-      out.push(p);
-    }
-    return out.slice(0, -1);
-  };
-  const ring = [...half(sorted), ...half([...sorted].reverse())].flat();
+  const ring = convexHull(points);
   if (ring.length >= 6 && area(ring) >= 9) return ring;
   const { minX, maxX, minZ, maxZ } = boxOf(points.flat());
   const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2, r = 1.5;
@@ -340,6 +328,7 @@ export const assemble = ({ records, outlines, joined, need, polygons, heightAt, 
   const lifted: (Raised & { id: string })[] = [];
   let unsure = 0, high = 0, cut = 0, trimmed = 0;
   const overhung = new Set<Outcome["id"]>();
+  const shapes: string[] = [];
   const repairs = { openChains: 0, thinFaces: 0, partsTooLow: 0, baseLowered: 0, noRoofFace: 0, mastsAdded: 0 };
   const outcomes = records.map((record, n): Outcome => {
     const id = record.struct_id;
@@ -359,6 +348,9 @@ export const assemble = ({ records, outlines, joined, need, polygons, heightAt, 
         parts = fromOutline();
         source = 'outline fallback';
       }
+      const reshaped = reshape(id, polygons.get(id) ?? '', parts);
+      parts = reshaped.parts;
+      shapes.push(...reshaped.report);
     } else parts = fromOutline();
     if (!parts.length) return { id, dropped: 'no roof face and no outline' };
 
@@ -431,5 +423,5 @@ export const assemble = ({ records, outlines, joined, need, polygons, heightAt, 
     };
     return { id, built: { building, ix, iz, record }, source };
   });
-  return { outcomes, repairs, lifted, unsure, high, cut, overhung, trimmed };
+  return { outcomes, repairs, lifted, unsure, high, cut, overhung, trimmed, shapes };
 };
