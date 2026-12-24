@@ -40,6 +40,10 @@ export const canWalk = (world: World, near: readonly Prism[], ax: number, az: nu
   return true;
 };
 
+/** The ground or the highest roof at a point, of those no higher than a step above `level`. */
+export const floorAt = (world: World, near: readonly Prism[], x: number, z: number, level: number): number =>
+  near.reduce((y, p) => (p.top > y && p.top <= level + 0.5 && contains(p, x, z) ? p.top : y), world.heightAt(x, z));
+
 /** Landing spots around a point from which its people can be reached. */
 export const landingSpots = ({ world, findPrisms }: Pick<Setting, 'world' | 'findPrisms'>, x: number, z: number): { x: number; z: number }[] => {
   const near = findPrisms(x, z, SITE.furthest + SITE.clear);

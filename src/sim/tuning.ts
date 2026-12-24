@@ -596,6 +596,8 @@ export const MEDEVAC = {
   radius: 25,
   /** m between the patient's height and the skids, so a roof next door does not count. */
   level: 5,
+  /** m outside the hospital pad's circle where a landing still counts. */
+  padSlack: 5,
   /** m from the player to the patient: the first call, and later ones. */
   firstNear: 500,
   firstFar: 1500,

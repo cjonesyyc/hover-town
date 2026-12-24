@@ -181,8 +181,7 @@ if (!only) {
     heightAt, buildings: placedBuildings, decks, trees,
     taken: (x, z) => !!(inWater(x, z) || onRoad(x, z) || onRail(x, z)),
   });
-  const names = new Map(records.map((r) => [Number(r.struct_id), r.place_name ?? '']));
-  const places = buildPlaces({ site, tiles, names, peace, communities: communityRows });
+  const places = buildPlaces({ site, tiles, peace, communities: communityRows });
   await Promise.all([
     writeAtomic(join(out, 'graph.json'), JSON.stringify(roads.graph)),
     writeAtomic(join(out, 'places.json'), JSON.stringify(places)),

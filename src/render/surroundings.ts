@@ -60,19 +60,20 @@ export const createSurroundings = (world: World): MeshData[] => {
   });
 };
 
-/** Painted landing pads at the base and hospitals and the lot round the base, following the ground. */
+/** Painted landing pads at the base and hospitals and the lot round the base, following the ground, or flat on a roof. */
 export const createPads = (world: World): MeshData | null => {
   const out = new MeshWriter();
   addLot(out, world);
   const SIDES = 36, RINGS = [0, 0.2, 0.4, 0.6, 0.8, 1];
   for (const { kind, pos, radius, heading = 0 } of world.places) {
     if (kind !== 'base' && kind !== 'hospital') continue;
+    const roof = pos.y > world.heightAt(pos.x, pos.z) + 1;
     const layer = kind === 'base' ? layerIndex.padBase : layerIndex.padHospital;
     const vert = (k: number, share: number) => {
       const a = (k / SIDES) * 2 * Math.PI, dx = Math.cos(a) * radius * share, dz = Math.sin(a) * radius * share;
       // The letter reads upright for a helicopter facing the pad's heading.
       const right = dx * Math.cos(heading) + dz * Math.sin(heading), ahead = dx * Math.sin(heading) - dz * Math.cos(heading);
-      return out.vert(pos.x + dx, world.heightAt(pos.x + dx, pos.z + dz) + 0.08, pos.z + dz, 0.5 + (right / radius) * 0.47, 0.5 + (ahead / radius) * 0.47, [255, 255, 255], light(0, 1, 0), layer);
+      return out.vert(pos.x + dx, (roof ? pos.y : world.heightAt(pos.x + dx, pos.z + dz)) + 0.08, pos.z + dz, 0.5 + (right / radius) * 0.47, 0.5 + (ahead / radius) * 0.47, [255, 255, 255], light(0, 1, 0), layer);
     };
     for (let r = 0; r + 1 < RINGS.length; r++) for (let k = 0; k < SIDES; k++) {
       const [a, b, c, d] = [vert(k, RINGS[r]!), vert(k + 1, RINGS[r]!), vert(k + 1, RINGS[r + 1]!), vert(k, RINGS[r + 1]!)] as const;

@@ -39,7 +39,7 @@ Each one tests a different skill.
 
 | Mission | Skill | Flow | Fails if |
 |---|---|---|---|
-| **Medevac** | Precise landing | Land within 25 m of the patient; they board; deliver to a hospital pad | Patient's health timer runs out. Rough flying drains it faster. Never needs more than one full tank |
+| **Medevac** | Precise landing | Land within 25 m of the patient; they board; deliver to the hospital pad on the roof | Patient's health timer runs out. Rough flying drains it faster. Never needs more than one full tank |
 | **Fire** | Hovering, aiming | Dip the bucket in the Bow or Elbow River; drop on the burning building | Building burns down. Fire can spread to a neighbour |
 | **Traffic jam** | Low flying, comedy | Hover under 40 m above the jam and use the megaphone until cars clear | Never counts against you: the pay shrinks to 70%, then the jam clears itself after 90 s without pay |
 

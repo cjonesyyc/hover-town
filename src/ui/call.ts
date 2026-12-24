@@ -19,7 +19,7 @@ export const clock = (seconds: number): string => {
 export const showDistance = (metres: number): string => (metres < 7.5 ? 'HERE' : metres < 995 ? `${Math.round(metres / (metres < 100 ? 5 : 10)) * (metres < 100 ? 5 : 10)} M` : `${(metres / 1000).toFixed(1)} KM`);
 
 const ORDERS: Record<Mission['type'], Partial<Record<Mission['stage'], string>>> = {
-  medevac: { reach: 'LAND NEAR THE PATIENT', board: 'STAY DOWN! PATIENT BOARDING', deliver: 'LAND AT THE HOSPITAL', unload: 'STAY DOWN! PATIENT UNLOADING' },
+  medevac: { reach: 'LAND NEAR THE PATIENT', board: 'STAY DOWN! PATIENT BOARDING', deliver: 'LAND ON THE HOSPITAL ROOF', unload: 'STAY DOWN! PATIENT UNLOADING' },
   fire: { reach: 'FLY TO THE FIRE', work: 'HOLD F TO DROP THE WATER' },
   jam: { reach: 'FLY TO THE TRAFFIC JAM', work: 'HOLD M TO SHOUT AT THE CARS' },
   rescue: { reach: 'FLY TO THE RAFT', board: 'HOLD STILL! THEY ARE CLIMBING UP', deliver: 'LAND IN THE CIRCLE ON THE BANK', unload: 'STAY DOWN! THEY ARE GETTING OUT' },

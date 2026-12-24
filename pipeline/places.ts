@@ -1,20 +1,23 @@
 // Landmarks, the hospital pad, the base and the communities.
 import { tileOrigin, WORLD_BOUNDS } from '../src/contracts/coords.ts';
 import type { Place, PlacedBuilding, TileData } from '../src/contracts/types.ts';
-import { area, boxOf, centroid, inRing, insidePoints, ringDistance, type Polygon } from './lib/geo.ts';
+import { area, boxOf, centroid, inRing, insidePoints, ringDistance } from './lib/geo.ts';
+import { lonLatToWorld } from './lib/area.ts';
 import { Grid } from './lib/spatial.ts';
 import type { Run } from './roads.ts';
 import { polygonsOf, type CommunityRow } from './sources.ts';
 
 export const BASE_RADIUS = 20;
-export const PAD_RADIUS = 15;
-/** No building may come this close to the edge of the base or a pad (m). */
+/** The hospital's pad is a raised platform on a roof; this much of it is painted (m). */
+export const PAD_RADIUS = 10;
+/** No building may come this close to the edge of the base (m). */
 export const BASE_MARGIN = 15;
-export const PAD_MARGIN = 8;
+/** Nothing within this far of the middle of a roof pad may stand higher than the pad (m). */
+export const PAD_CLEAR = 20;
 /** Largest height difference across a landing area (m). */
 export const MAX_SLOPE = 0.8;
-/** struct_id of the main Foothills Medical Centre building is found by name. */
-const FOOTHILLS = /FOOTHILLS (HOSPITAL|MEDICAL)/;
+/** Foothills hospital's helipad on the roof of McCaig Tower (CMT3), as published by ourairports.com: longitude, latitude. */
+const FOOTHILLS_PAD = [-114.135064, 51.065323] as const;
 /** Where the base is looked for, and roughly the way it should face (radians; 285°). */
 const BASE_NEAR: [number, number] = [279, 100];
 const BASE_HEADING = (285 * Math.PI) / 180;
@@ -99,27 +102,38 @@ const findSite = (
   throw new Error(`No clear landing site near ${x}, ${z}`);
 };
 
+/** The middle of the highest roof at a point: where a circle has the most room. */
+const roofPad = (all: readonly PlacedBuilding[], x: number, z: number): { x: number; z: number; top: number } => {
+  const roof = all.flatMap((p) => worldRings(p).map((ring, i) => ({ ring, top: p.b.parts[i]!.top / 10 })))
+    .filter((r) => inRing(r.ring, x, z)).sort((a, b) => b.top - a.top)[0];
+  if (!roof) throw new Error(`No roof under the helipad at ${x}, ${z}`);
+  const box = boxOf(roof.ring);
+  let best = { x, z, top: roof.top }, room = 0;
+  for (let px = box.minX; px <= box.maxX; px += 0.1) for (let pz = box.minZ; pz <= box.maxZ; pz += 0.1) {
+    const r = inRing(roof.ring, px, pz) ? ringDistance(roof.ring, px, pz) : 0;
+    if (r > room) { room = r; best = { x: px, z: pz, top: roof.top }; }
+  }
+  if (room < PAD_RADIUS) throw new Error(`The helipad's roof only has room for ${room.toFixed(1)} m`);
+  return best;
+};
+
 const title = (text: string) => text.toLowerCase().replace(/(^|[\s/\-(])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase())
   .replace(/\bMc([a-z])/g, (_, a: string) => `Mc${a.toUpperCase()}`).replace(/\bCfb\b/g, 'CFB');
 
 export interface PlaceInput {
   site: Site;
   tiles: readonly TileData[];
-  /** `place_name` of each placed building, by ID. */
-  names: ReadonlyMap<number, string>;
   peace: Run;
   communities: readonly CommunityRow[];
 }
 
-export const buildPlaces = ({ site, tiles, names, peace, communities }: PlaceInput): Place[] => {
+export const buildPlaces = ({ site, tiles, peace, communities }: PlaceInput): Place[] => {
   const places: Place[] = [];
   const at = (x: number, z: number) => ({ x: round(x), y: round(site.heightAt(x, z)), z: round(z) });
   const add = (key: string, name: string, kind: Place['kind'], x: number, z: number, radius: number) =>
     places.push({ key, name, kind, pos: at(x, z), radius: Math.round(radius) });
 
   const all = tiles.flatMap((t) => t.buildings.map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));
-  const footprint = (building: PlacedBuilding): Polygon =>
-    ({ outer: worldRings(building).reduce((a, b) => (area(b) > area(a) ? b : a)), holes: [] });
   const LANDMARK_NAMES: Record<string, string> = { 'calgary-tower': 'Calgary Tower', 'the-bow': 'The Bow', saddledome: 'Saddledome' };
   for (const [key, name] of Object.entries(LANDMARK_NAMES)) {
     const found = all.find((p) => p.b.landmark === key);
@@ -139,11 +153,8 @@ export const buildPlaces = ({ site, tiles, names, peace, communities }: PlaceInp
   const [from, to] = [peace.pts[0]!, peace.pts.at(-1)!];
   add('peace-bridge', 'Peace Bridge', 'landmark', (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.hypot(to[0] - from[0], to[1] - from[1]) / 2);
 
-  const hospital = all.filter((p) => FOOTHILLS.test(names.get(p.b.id) ?? ''))
-    .map((p) => footprint(p)).sort((a, b) => area(b.outer) - area(a.outer))[0];
-  if (!hospital) throw new Error('No Foothills hospital building found');
-  const [hx, hz] = insidePoints(hospital, 1)[0]!;
-  add('hospital-foothills', 'Foothills', 'hospital', ...findSite(site, hx, hz, PAD_RADIUS, PAD_MARGIN), PAD_RADIUS);
+  const pad = roofPad(all, ...lonLatToWorld(...FOOTHILLS_PAD));
+  places.push({ key: 'hospital-foothills', name: 'Foothills', kind: 'hospital', pos: { x: round(pad.x), y: pad.top, z: round(pad.z) }, radius: PAD_RADIUS });
 
   const tower = places.find((p) => p.key === 'calgary-tower')!;
   const byPlace = new Grid<PlacedBuilding>(100);

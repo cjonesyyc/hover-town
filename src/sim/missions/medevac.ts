@@ -3,7 +3,7 @@ import { clamp } from '../math.ts';
 import { CALLS, DT, FUEL, GROUND, MEDEVAC } from '../tuning.ts';
 import { allow, calming, flat, harder, picker, type Actor, type Call, type CallKind, type Setting, type Turn } from './call.ts';
 import { MEDEVAC_LINES as LINES } from './radio.ts';
-import { canStand, canWalk, placeName, roadside } from './site.ts';
+import { canStand, canWalk, floorAt, placeName, roadside } from './site.ts';
 
 const offer = (setting: Setting, id: number): Call | null => {
   const { world, heli, earlier, reputation } = setting;
@@ -52,13 +52,17 @@ const start = (setting: Setting, id: number, hospital: Place, site: { x: number;
     busy = 0;
     hinted = false;
   };
+  /** Whether the helicopter is down on the pad. Just off the paint is close enough. */
+  const onPad = (pos: Vec3) => flat(pos, hospital.pos) <= hospital.radius + MEDEVAC.padSlack && Math.abs(pos.y - GROUND.skids - hospital.pos.y) <= MEDEVAC.level;
+  /** What people walk on: the ground, or the roof with the pad once there. */
+  let floor: (x: number, z: number) => number = world.heightAt;
   /** Moves a person towards a point. True once there. */
   const walk = (a: Actor, x: number, z: number, speed: number, state: Actor['state']): boolean => {
     const left = Math.hypot(x - a.x, z - a.z), step = speed * DT;
     if (left <= step) return true;
     a.x += ((x - a.x) / left) * step;
     a.z += ((z - a.z) / left) * step;
-    a.y = world.heightAt(a.x, a.z);
+    a.y = floor(a.x, a.z);
     a.state = state;
     return false;
   };
@@ -82,7 +86,7 @@ const start = (setting: Setting, id: number, hospital: Place, site: { x: number;
       distance = Math.max(1, flat(pos, patient) - MEDEVAC.door);
       turn.say(pick(LINES.boarding));
     } else if (away < MEDEVAC.almost) hint(LINES.tooFar);
-    else if (!wrongPad && flat(pos, hospital.pos) <= hospital.radius) { wrongPad = true; hint(LINES.empty); }
+    else if (!wrongPad && onPad(pos)) { wrongPad = true; hint(LINES.empty); }
   };
 
   const board = (turn: Turn, leaving: boolean) => {
@@ -130,14 +134,31 @@ const start = (setting: Setting, id: number, hospital: Place, site: { x: number;
     if (busy < MEDEVAC.unload) return null;
     const { pos, heading } = turn.heli;
     // Out of the right-hand door, or another side when there is a wall.
-    const near = findPrisms(pos.x, pos.z, MEDEVAC.door + MEDEVAC.walkOff + 2);
-    const beside = (turned: number, far: number) => on(pos.x + Math.cos(heading + turned) * far, pos.z + Math.sin(heading + turned) * far);
-    const side = [0, Math.PI, Math.PI / 2, -Math.PI / 2].find((a) => {
-      const off = beside(a, MEDEVAC.door + MEDEVAC.walkOff);
-      return canStand(world, near, off.x, off.z) && canWalk(world, near, pos.x, pos.z, off.x, off.z);
-    }) ?? 0;
-    const at = beside(side, MEDEVAC.door);
-    wayOff = beside(side, MEDEVAC.door + MEDEVAC.walkOff);
+    const near = [...findPrisms(pos.x, pos.z, MEDEVAC.door + MEDEVAC.walkOff + 2)];
+    const level = pos.y - GROUND.skids, roof = level > world.heightAt(pos.x, pos.z) + 1;
+    if (roof) floor = (x, z) => floorAt(world, near, x, z, level);
+    const beside = (turned: number, far: number): Vec3 => {
+      const x = pos.x + Math.cos(heading + turned) * far, z = pos.z + Math.sin(heading + turned) * far;
+      return { x, y: floor(x, z), z };
+    };
+    const full = MEDEVAC.door + MEDEVAC.walkOff;
+    let side = 0, out = full;
+    if (roof) {
+      // Up there they stay on the level, a step from its edge, on the side with the most room.
+      out = 0;
+      for (const a of [0, Math.PI, Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4, Math.PI * 0.75, -Math.PI * 0.75]) {
+        let far = 0;
+        while (far < full + 1 && Math.abs(beside(a, far + 1).y - level) < 0.5) far++;
+        if (far - 1 > out) { side = a; out = Math.min(full, far - 1); }
+      }
+    } else {
+      side = [0, Math.PI, Math.PI / 2, -Math.PI / 2].find((a) => {
+        const off = beside(a, full);
+        return canStand(world, near, off.x, off.z) && canWalk(world, near, pos.x, pos.z, off.x, off.z);
+      }) ?? 0;
+    }
+    const at = beside(side, Math.min(MEDEVAC.door, out));
+    wayOff = beside(side, out);
     people.push(Object.assign(patient, at, { state: Person.walk }));
     turn.board(-1);
     turn.emit({ t: 'unboard', at });
@@ -176,7 +197,7 @@ const start = (setting: Setting, id: number, hospital: Place, site: { x: number;
       else {
         jolts(turn);
         if (mission.stage === 'unload') { const end = unload(turn, leaving); if (end) return end; }
-        else if (down && flat(h.pos, hospital.pos) <= hospital.radius && Math.abs(h.pos.y - GROUND.skids - hospital.pos.y) <= MEDEVAC.level) {
+        else if (down && onPad(h.pos)) {
           go('unload', hospital.pos, hospital.radius, hospital.name);
           turn.say(pick(LINES.unloading));
         }

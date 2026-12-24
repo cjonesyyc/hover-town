@@ -40,6 +40,8 @@ export const roofSpot = ({ world, findPrisms }: Finder, placed: PlacedBuilding):
     if (inside > room) { room = inside; x = px; z = pz; }
   }
   if (room < 2 || !inBounds(world, x, z) || roof.top - world.heightAt(x, z) > FIRE.tallest) return null;
+  // The hospital does not burn while patients are flown to it.
+  if (world.places.some((p) => p.kind === 'hospital' && prismsOf(placed).some((q) => contains(q, p.pos.x, p.pos.z)))) return null;
   // Nothing on top of the flames, and nothing beside them that is much higher.
   if (findPrisms(x, z, FIRE.clear).some((p) => p.top > roof.top + 0.5 && (contains(p, x, z) || (p.top > roof.top + FIRE.above && overlap(p, x, z, FIRE.clear))))) return null;
   return { at: { x, y: roof.top, z }, radius: clamp(room * 1.2, FIRE.smallest, FIRE.largest) };

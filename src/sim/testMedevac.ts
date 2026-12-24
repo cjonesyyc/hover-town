@@ -25,10 +25,10 @@ export const spotFor = (p: { world: World }, { target }: Mission) => {
   const far = (s: { x: number; z: number }) => Math.hypot(s.x - target.x, s.z - target.z);
   return spots.reduce((a, b) => (far(a) <= far(b) ? a : b));
 };
-/** Up, across at a safe height, and down onto a spot. */
-export const hop = (p: Pilot, to: { x: number; z: number }, height: number, speed?: number): boolean => {
+/** Up, across at a safe height, and down onto a spot, which is on a roof when its `y` says so. */
+export const hop = (p: Pilot, to: { x: number; y?: number; z: number }, height: number, speed?: number): boolean => {
   const { x, z } = p.heli.pos;
-  const cruise = Math.max(p.world.heightAt(x, z), p.world.heightAt(to.x, to.z)) + height, ground = p.world.heightAt(to.x, to.z);
+  const cruise = Math.max(p.world.heightAt(x, z), p.world.heightAt(to.x, to.z)) + height, ground = Math.max(p.world.heightAt(to.x, to.z), to.y ?? -Infinity);
   return flyTo(p, { x, z, y: cruise }) && flyTo(p, { ...to, y: cruise, ...(speed ? { speed } : {}) }, 600)
     && flyTo(p, { ...to, y: ground + 12 }) && flyTo(p, { ...to, y: ground, land: true });
 };

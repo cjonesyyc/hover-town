@@ -11,7 +11,7 @@ const { stand, walk, run, wave, hurt, cheer } = Person;
 const FIELD = { x: 485, z: 180 };
 const crowd = { ...FIELD, list: [[0, 0, hurt], [2.6, 0.5, wave], [-3, 2, stand], [-6, -3, walk], [7, 5, run], [5, -4, cheer], [-4.5, 4, stand]] as const };
 const call: Setup['mission'] = { ...FIELD };
-const far: Setup['mission'] = { x: -4892, z: -2615, stage: 'deliver', radius: 15, place: 'Foothills' };
+const far: Setup['mission'] = { x: -4968.5, z: -2300, stage: 'deliver', radius: 10, place: 'Foothills' };
 const say = (text: string, t: 'dispatch' | 'update' | 'missionEnd' = 'dispatch'): GameEvent => ({ t, mission: 1, text });
 const heli = { x: 485, up: 40, z: 262, heading: 0 };
 

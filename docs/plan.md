@@ -110,6 +110,8 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
 
 **Gate – you fly around them.** Passed and published 2026-12-23: "its good enough". Maybe later: BMO Centre, Centre Street Bridge arches and lions, Reconciliation Bridge, Palliser, SAIT Heritage Hall.
 
+- [x] **H1** Foothills helipad on the roof of McCaig Tower, at its published position (user request, 2026-12-24); patients get out onto the roof
+
 ## M7 – Bigger map (first big update, after release)
 Not broken into tasks yet. Adds the airport, Peter Lougheed hospital and an air taxi mission.
 - One rectangle holding both is roughly three times today's area: recheck download size, streaming and frame rate first

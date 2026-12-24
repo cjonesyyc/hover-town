@@ -12,7 +12,7 @@ import { loadPlus15Rows, nearMap, polygonsOf } from './sources.ts';
 import { hashOf, WORLD_FILES } from './manifest.ts';
 import { MAX_TREES } from './land.ts';
 import { TUBE_HEIGHT } from './peace.ts';
-import { BASE_MARGIN, MAX_SLOPE, PAD_MARGIN, VIEW_HEIGHT, VIEW_REACH, viewBlocked, worldRings } from './places.ts';
+import { BASE_MARGIN, MAX_SLOPE, PAD_CLEAR, VIEW_HEIGHT, VIEW_REACH, viewBlocked, worldRings } from './places.ts';
 import { GRID_W, heightSampler } from './terrain.ts';
 
 const MIN_CONNECTED = 0.95;
@@ -265,14 +265,24 @@ export const checkRoadsAndPlaces = async (
   // Places.
   const buildings = tiles.flatMap((t) => t.buildings.map((b) => ({ b, ...tileOrigin(t.ix, t.iz) })));
   const rings = buildings.flatMap((p) => worldRings(p)).map((ring) => ({ ring, box: boxOf(ring) }));
-  const outside = places.filter((p) => !inside(p.pos.x, p.pos.z) || Math.abs(p.pos.y - heightAt(p.pos.x, p.pos.z)) > 0.1);
+  const outside = places.filter((p) => !inside(p.pos.x, p.pos.z) || p.kind !== 'hospital' && Math.abs(p.pos.y - heightAt(p.pos.x, p.pos.z)) > 0.1);
   const keys = new Set(places.map((p) => p.key));
   check(outside.length === 0 && keys.size === places.length && ['calgary-tower', 'the-bow', 'saddledome', 'base'].every((k) => keys.has(k))
     && places.some((p) => p.kind === 'hospital'),
   `${places.length} places, unique keys, on the ground inside the bounds (${outside.length} are not)`);
-  for (const { name, kind, pos, radius } of places.filter((p) => p.kind === 'base' || p.kind === 'hospital')) {
-    const margin = kind === 'base' ? BASE_MARGIN : PAD_MARGIN;
-    const reach = radius + margin;
+  // The hospital's pad lies on a roof that is level under all of it, with nothing higher around.
+  const topAt = (x: number, z: number) => buildings.reduce((top, p) => worldRings(p).reduce((t, ring, i) => (p.b.parts[i]!.top / 10 > t && inRing(ring, x, z) ? p.b.parts[i]!.top / 10 : t), top), -Infinity);
+  for (const { name, pos, radius } of places.filter((p) => p.kind === 'hospital')) {
+    let uneven = 0, higher = 0;
+    for (let r = 0; r <= PAD_CLEAR; r += 2.5) for (let a = 0; a < 2 * Math.PI; a += Math.PI / 8) {
+      const off = topAt(pos.x + Math.cos(a) * r, pos.z + Math.sin(a) * r) - pos.y;
+      if (r <= radius && Math.abs(off) > 0.1) uneven++;
+      if (off > 0.1) higher++;
+    }
+    check(!uneven && !higher, `hospital "${name}" at x ${pos.x}, z ${pos.z}: a level roof over radius ${radius} m, nothing higher within ${PAD_CLEAR} m`);
+  }
+  for (const { name, kind, pos, radius } of places.filter((p) => p.kind === 'base')) {
+    const reach = radius + BASE_MARGIN;
     const near = rings.filter(({ box }) => box.maxX >= pos.x - reach && box.minX <= pos.x + reach && box.maxZ >= pos.z - reach && box.minZ <= pos.z + reach);
     const blocked = near.some(({ ring }) => inRing(ring, pos.x, pos.z) || ringDistance(ring, pos.x, pos.z) < reach - 0.2);
     let low = Infinity, high = -Infinity, wetPoints = 0;

@@ -78,3 +78,5 @@ Verified on `S1624015.asc`: 863 × 868 cells, 2 m, corner (−6701, 5655671), no
 - Python from `uv` failed certificate checks here. Download with Node or `curl`. Never disable verification.
 - Peace Bridge is not a building. Model it by hand.
 - Check the current state of the Saddledome and its replacement arena before modelling either.
+
+Foothills helipad: position from ourairports.com (CMT3, 51.065323, -114.135064, 1,146 m). It falls on the raised 1,147 m platform already in the City 3D buildings.
