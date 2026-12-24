@@ -108,7 +108,7 @@ Found when M1 was checked on the real map (details: run `node tests/e2e/views.ts
   - Records confirmed by the City's names or shapes; ids and hand corrections are in `src/render/mesh/downtown.ts` and `pipeline/shapes.ts`. Pictures: `node src/render/bench/land.ts`. Reference photos (never used in the game): `data/raw/landmarks/`, sources in `sources.txt`
   - Later: a good photo of Brookfield Place; the Library's raised front is shallow; small notches on the lower Eighth Avenue tower's top; Studio Bell's walls curve inwards in reality; far shimmer on Telus Sky (0.5%, older than this)
 
-**Gate – you fly around them.** Then maybe: BMO Centre, Centre Street Bridge arches and lions, Reconciliation Bridge, Palliser, SAIT Heritage Hall.
+**Gate – you fly around them.** Passed and published 2026-12-23: "its good enough". Maybe later: BMO Centre, Centre Street Bridge arches and lions, Reconciliation Bridge, Palliser, SAIT Heritage Hall.
 
 ## M7 – Bigger map (first big update, after release)
 Not broken into tasks yet. Adds the airport, Peter Lougheed hospital and an air taxi mission.
